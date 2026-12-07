@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import Papa from "papaparse";
+import { chartData } from "../../charts";
+import { evidenceReport } from "../evidence-report";
+import type { DataRow } from "../tools";
 
 const mocks = vi.hoisted(() => ({ callAI: vi.fn(), findFirst: vi.fn() }));
-vi.mock("../../prisma", () => ({ prisma: { dataset: { findFirst: mocks.findFirst } } }));
+vi.mock("../../prisma", () => ({ prisma: { dataset: { findFirst: mocks.findFirst }, workspaceReference: { findMany: async () => [] } } }));
 vi.mock("../../access", () => ({ ApiError: class extends Error { constructor(public status: number, message: string) { super(message); } } }));
 vi.mock("../../system-config", () => ({ aiConfig: async () => ({ model: "test-model", timeout: 60 }) }));
 vi.mock("../provider", () => ({ callAI: mocks.callAI }));
@@ -15,6 +20,36 @@ beforeEach(() => {
 });
 
 describe("chart recommendation Agent", () => {
+  it("reuses one set of source rows across monthly analysis, chart and report", async () => {
+    const rows = Papa.parse<DataRow>(readFileSync("data/demo/club-operations.csv", "utf8"), { header: true, skipEmptyLines: true }).data;
+    mocks.findFirst.mockResolvedValueOnce({ id: "selected-dataset", name: "club-operations.csv", evidence: [{ kind: "TABLE", content: { rows } }] });
+    const result = await runAgent("space", "10 月签到总数是多少？", "zh", "selected-dataset");
+    expect(result.mode).toBe("computed");
+    expect(result.period?.periods).toEqual([{ month: "2026-10", rowCount: 3, rowNumbers: [6, 7, 8], numericCount: 3, total: 621 }]);
+    expect(mocks.callAI).not.toHaveBeenCalled();
+    const chart = chartData(rows, { title: "Monthly attendance", type: "line", category: "month", metric: "attendance", aggregation: "sum", groupByMonth: true });
+    expect(chart.values[chart.labels.indexOf("2026-10")]).toBe(621);
+    const report = evidenceReport("签到复盘", "zh", { id: "analysis-1", prompt: "10 月签到总数", answer: result.answer, result, dataset: { id: "selected-dataset", name: "club-operations.csv" } });
+    expect(report).toContain("| 2026-10 | attendance | 621 |");
+    expect(report).toContain("/datasets/selected-dataset?row=8#data-preview");
+    expect(report).toContain("/analysis?analysis=analysis-1");
+  });
+
+  it("blocks a conclusion for a month without data and suggests a verification task", async () => {
+    mocks.findFirst.mockResolvedValueOnce({ id: "selected-dataset", name: "Attendance", evidence: [{ kind: "TABLE", content: { rows: [{ month: "2026-10", attendance: 27 }] } }] });
+    const result = await runAgent("space", "为什么 11 月签到下降？", "zh", "selected-dataset");
+    expect(result.period).toMatchObject({ lastMonth: "2026-10", missingMonths: ["2026-11"], periods: [] });
+    expect(result.answer).toContain("无法据此判断");
+    expect(result.actionPlan[0]).toContain("补齐 2026-11");
+    expect(mocks.callAI).not.toHaveBeenCalled();
+  });
+
+  it("keeps ambiguous or filtered monthly questions on the full analysis path", async () => {
+    mocks.callAI.mockResolvedValueOnce({ content: JSON.stringify({ answer: "A narrower result requires context." }) });
+    const result = await runAgent("space", "10 月只算 Workshop 的签到总人数", "zh", "selected-dataset");
+    expect(result.mode).toBe("live");
+    expect(mocks.callAI).toHaveBeenCalledTimes(1);
+  });
   it("returns explicit arithmetic ratios without asserting business meaning", async () => {
     mocks.callAI.mockResolvedValueOnce({ content: "", tool_calls: [{ id: "tool-ratio", function: { name: "calculate_ratio", arguments: JSON.stringify({ numeratorColumn: "checkedIn", denominatorColumn: "registered", groupBy: "activity" }) } }] })
       .mockResolvedValueOnce({ content: JSON.stringify({ answer: "The grouped ratio was calculated from the selected fields." }) });

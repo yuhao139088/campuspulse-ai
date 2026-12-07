@@ -1,5 +1,7 @@
 # Project images
 
+The illustrations show the public landing page, sign-in and a synthetic dataset. The latest workflow is described in the project introduction and testing guide.
+
 These locally captured screenshots illustrate the currently deployed CampusPulse AI public interface and are used in the project introduction.
 
 - `production-homepage-hero.png`: cropped homepage preview area.

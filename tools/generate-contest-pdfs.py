@@ -19,12 +19,15 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
+from pypdf import PdfReader, PdfWriter
+from io import BytesIO
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "output" / "pdf"
+OUTPUT = Path(os.environ.get("CAMPUSPULSE_PDF_OUTPUT", ROOT / "output" / "pdf"))
 ASSETS = ROOT / "docs" / "assets"
-FONT_PATH = Path("C:/Windows/Fonts/msyh.ttc")
+FONT_PATH = Path(os.environ.get("CAMPUSPULSE_PDF_FONT", "C:/Windows/Fonts/msyh.ttc"))
+AUTHOR = "郑宇豪"
 
 NAVY = colors.HexColor("#101B32")
 INK = colors.HexColor("#24324B")
@@ -131,7 +134,7 @@ def cover(title, subtitle, summary, metadata):
         Spacer(1, 9 * mm),
         table(metadata, [4.2 * cm, 12.6 * cm], header=False),
         Spacer(1, 8 * mm),
-        para("更新日期：2026 年 11 月 10 日", "CampusSmall"),
+        para("更新日期：2026 年 12 月 7 日", "CampusSmall"),
         PageBreak(),
     ]
 
@@ -173,14 +176,20 @@ def reviewer_metadata():
 
 def document(path, story):
     path.parent.mkdir(parents=True, exist_ok=True)
+    output = BytesIO()
     doc = SimpleDocTemplate(
-        str(path), pagesize=A4,
+        output, pagesize=A4,
         rightMargin=19 * mm, leftMargin=19 * mm,
         topMargin=19 * mm, bottomMargin=17 * mm,
-        title=path.stem, author="CampusPulse AI",
+        title=path.stem, author=AUTHOR,
         subject="校园社团运营数据工作台项目说明",
     )
     doc.build(story, onFirstPage=decorate, onLaterPages=decorate)
+    output.seek(0)
+    writer = PdfWriter(clone_from=PdfReader(output))
+    writer.add_metadata({"/Author": AUTHOR, "/Creator": AUTHOR, "/LastModifiedBy": AUTHOR})
+    with path.open("wb") as result:
+        writer.write(result)
 
 
 def build_project_intro():
@@ -206,9 +215,9 @@ def build_project_intro():
     story.append(table([
         ["步骤", "操作与系统反馈", "评审可核对的内容"],
         ["1. 登录与选空间", "进入工作区，查看空间、成员和数据资产", "账号角色及当前空间"],
-        ["2. 导入与检查", "导入 CSV、Excel 或活动图片，查看字段、记录及质量提示", "结构化行、来源文件和 OCR 证据"],
-        ["3. 提问与分析", "选择数据集，以自然语言提出统计或比较问题", "工具调用、授权字段及确定性计算结果"],
-        ["4. 可视化与报告", "把建议图表加入对应画布，生成并编辑报告", "图表数据源、报告内容与历史版本"],
+        ["2. 导入与检查", "导入 CSV、Excel 或活动图片。对照原图纠错、补录和移除识别行", "结构化行、原图、OCR 及修改记录"],
+        ["3. 提问与分析", "选择数据集，检查实际执行进度、月份覆盖和统计异常", "工具、统计口径、可点击的数据行"],
+        ["4. 可视化与报告", "将图表加入对应画布，基于已保存分析生成报告", "分析编号、同源统计与报告历史"],
         ["5. 协作与回溯", "分配行动项，查看成员权限与操作审计", "负责人、状态和关键操作记录"],
     ], [2.7 * cm, 7.5 * cm, 6.4 * cm]))
     story += [para("项目提供原创合成测试素材，涵盖常规运营表、重复与缺失值、中文字段、OCR 活动单、空白图片和不支持格式。评审可先查看预置数据，也可用这些素材验证导入行为；不要向演示环境上传真实学生个人信息。", "CampusSmall")]
@@ -218,7 +227,8 @@ def build_project_intro():
         ("围绕真实工作流组织功能", "不是单一聊天窗口：数据空间、分析、画布、报告、行动项和审计围绕一次校园活动复盘相互衔接。"),
         ("让分析过程可检查", "每次分析关联当前数据集，并记录工具调用与结果；使用者可以查看字段、分组和来源，再回到原始记录核实。"),
         ("把模型规划与数值运算分开", "模型理解问题并选择允许的工具；计数、聚合、比率等由服务端代码按授权行计算，减少语言模型直接编造数值的风险。"),
-        ("将图片表格转成明细记录", "OCR/视觉识别后的表格结构按明细行归一化，并保留原图及识别证据，便于统计并逐项校对。"),
+        ("将图片表格转成可校对记录", "保留原图、识别文本及修改前的值。可补录漏行或移除误识别行，经确认后再用于分析。"),
+        ("审核可疑内容并保留复核编号", "可接入站点 AI 或第三方审核网关。可疑内容进入管理员待审队列，用户凭编号查看状态。删除和撤销等重要操作先弹窗确认。"),
         ("保护数据源边界", "图表明确关联来源数据集，页面查询按来源过滤，避免在不含对应字段的数据源中展示错误或空白图表。"),
         ("区分空间协作与平台管理", "成员权限限定在所属空间；系统管理员权限用于全站服务配置。审计记录为敏感管理操作提供回溯线索。"),
         ("覆盖不同屏幕尺寸", "桌面、窄桌面、平板和手机布局均通过浏览器多视口检查，重点处理导航、表格、设置面板、图表和触控目标。"),
@@ -235,7 +245,7 @@ def build_project_intro():
     story += [PageBreak(), para("三、AI 技术落地与测试", "CampusH1")]
     story += [para("AI 分析通过服务端接入兼容 OpenAI Chat Completions 的模型。用户先指定数据集并描述问题；Agent 根据字段上下文规划调用，服务端重新校验身份、空间角色、资源归属和字段范围，再仅执行允许的工具。模型负责语言理解、工具规划和结果说明，业务 API 与领域服务负责授权和实际计算。")]
     story += [para("数据画像、计数、聚合、平均值和比率等由程序对当前数据集行执行。比率需要明确指定两个字段；无法解析的值、零分母及样本不足按规则处理。异常检测给出需要人工复核的候选，不自动断言数据错误或原因。图表建议可以导入绑定同一数据源的画布。")]
-    story += [para("图片资料可经过视觉模型或 OCR 识别，再校验字段并将表格明细展开为多行；系统保留与数据集关联的来源证据。识别文本可能受图片清晰度、字体和版式影响，不能视为无误，使用者应对照原图核验。项目知识卡按词项相关度排序，不使用向量数据库，也未实现 MCP。")]
+    story += [para("图片经过视觉模型或 OCR 识别并按行展开，由用户对照原图校对。空间知识库和运营知识卡采用中英文词项排序，显示来源和引用版本。月度统计检查数据覆盖；使用合成资料验证，10 月签到合计为 621，而缺少 11 月记录时会提示补录。")]
     story += [para("测试素材与自动化验证", "CampusH2")]
     story += [para("仓库内的 `data/test-materials/` 提供 CSV、XLSX 与 OCR 图片等原创合成样例，可用于体验正常导入、中文字段、重复/缺失/异常值、OCR 行展开、空白图像和无效格式处理。Vitest 覆盖工具输入、字段授权、确定性比率、异常候选、知识检索和图表配置等逻辑；Playwright 检查登录及主要页面在桌面与移动视口的交互和排版。TypeScript、ESLint 与生产构建用于发现类型、规则和打包问题。")]
     story += [para("这些测试验证程序行为和工作流，不等于独立模型准确率评测、真实用户研究或校园业务试点。首页置信度为未经校准的模型自评；异常结果是待核验候选。项目尚无经团队提供的真实校园效果数据，不以合成样例推导商业或社会成效。")]
@@ -333,7 +343,7 @@ def build_technical_doc():
     story += [para("生产运行需要 Node.js、PostgreSQL、持久化 S3 兼容存储、HTTPS 反向代理及受保护的配置。数据库迁移应保持兼容并预先备份。外部密钥不得进入仓库、公开 PDF、终端截图或压缩包。")]
     story += [para("10. 当前限制与后续工作", "CampusH1")]
     for item in [
-        "知识检索目前使用关键词相关排序，暂无向量搜索、知识更新工作流或 MCP。",
+        "中英文关键词检索支持空间资料维护和引用版本，效果依赖语料及问题用词。",
         "模型自评置信度未经校准；异常结果是候选，需人工核验。",
         "OCR 质量受图像、字体和版式影响，不能保证每次识别完全正确。",
         "项目目前使用原创合成数据，尚未通过真实校园试点证明业务收益。",
@@ -347,8 +357,8 @@ def build_technical_doc():
 def build_video_script():
     story = cover(
         "演示视频脚本",
-        "对应现有成片约 7 分 51 秒｜16:9、1080p",
-        "按现有录屏时间轴讲解产品场景、数据空间、分析、图表、报告与安全边界；不展示口令和真实个人资料。",
+        "最新版演示分镜约 7 分 51 秒｜16:9、1080p",
+        "展示证据核验、OCR 校对、同源报告和内容审核。时间段供新版录制参考。",
         [
             ["录制规格", "建议 1920×1080，最终遵循赛事上传要求"],
             ["录制素材", "原创合成活动表格与 OCR 图片"],
@@ -379,6 +389,18 @@ def build_video_script():
         ("07:10–07:51｜总结", "结束画面回到公开首页，展示项目名称与公开入口。", "CampusPulse AI 将校园社团运营数据整理、可核验分析、图表和报告放在同一工作流中。项目通过合成资料和自动化测试验证功能流程，尚未以真实校园试点或商业数据证明运营收益。后续仍需在授权与隐私保护前提下开展实际使用评估。感谢观看。"),
     ]
     for title, screen, narration in scenes:
+        if title.startswith("00:55"):
+            screen = "展开待校对图片，对照原图修改数值、补录漏行，确认后重新查看字段。"
+            narration = "活动截图会保留原图及识别文本。我先对照原图修正误识别数值，再补录漏行。确认后系统更新行数和字段画像，保留校对记录。"
+        if title.startswith("01:40"):
+            screen = "查询 10 月签到，定位数据行；再查 11 月并查看缺数据提示。"
+            narration = "这份合成数据中，10 月签到合计是 621，我可以逐条回到统计行核对。11 月缺少记录，系统提示补录，而不是给出下降原因。异常候选同样可以点击回到来源。"
+        if title.startswith("03:54"):
+            screen = "从已保存分析创建报告，核对原分析、统计值和历史版本。"
+            narration = "我从已保存的分析生成同源报告。结果沿用之前的计算，报告保留来源链接，成员可以编辑并保存新版本。"
+        if title.startswith("05:25"):
+            screen = "在测试空间展示内容审核设置和预置待审编号，再打开删除确认并取消。"
+            narration = "系统支持站点 AI 或第三方审核。被标记的内容进入人工复核，提交者与管理员按编号查询。删除、移除或撤销会显示目标及影响，确认后才执行。"
         story += [para(title, "CampusScene")]
         story += [para("画面/操作：" + screen)]
         story += [para("口播：" + narration)]

@@ -63,6 +63,7 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 model Space {
+  references WorkspaceReference[]
   id String @id @default(cuid())
   name String
   slug String @unique
@@ -213,9 +214,40 @@ model ActionTask {
   spaceId String
   userId String
   title String
+  analysisId String?
   status String @default("OPEN")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model WorkspaceReference {
+  id String @id @default(cuid())
+  spaceId String
+  title String
+  content String @db.Text
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  @@index([spaceId])
+}
+
+model ModerationCase {
+  id String @id
+  spaceId String
+  userId String
+  stage String
+  fingerprint String
+  source String
+  status String @default("PENDING")
+  content String @db.Text
+  resumeKey String?
+  resumeData String? @db.Text
+  reviewerId String?
+  reviewedAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([spaceId, userId, stage, fingerprint])
+  @@index([spaceId, userId, stage, resumeKey])
+  @@index([status, createdAt])
 }
 
 model SystemConfig {

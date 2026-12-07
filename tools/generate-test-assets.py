@@ -35,6 +35,8 @@ export("05-chinese-columns.csv", ["活动", "月份", "报名人数", "签到人
 export("06-private-space-isolation.csv", ["marker", "value"], [["PRIVATE_TEST_ACCOUNT_B", 87123]])
 
 book = Workbook()
+book.properties.creator = "郑宇豪"
+book.properties.lastModifiedBy = "郑宇豪"
 sheet = book.active
 sheet.title = "Operations"
 sheet.append(headers)
@@ -46,7 +48,7 @@ for column in range(1, len(headers) + 1):
     cell = sheet.cell(1, column)
     cell.font = Font(name="Arial", bold=True, color="FFFFFF")
     cell.fill = PatternFill("solid", fgColor="153449")
-    cell.comment = Comment("Synthetic test fixture; these are not actual campus records. Edit input cells to test imports.", "CampusPulse AI")
+    cell.comment = Comment("Synthetic test fixture; these are not actual campus records. Edit input cells to test imports.", "郑宇豪")
     sheet.column_dimensions[cell.column_letter].width = 20
 for row in sheet.iter_rows(min_row=2):
     for cell in row:

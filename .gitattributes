@@ -5,3 +5,11 @@
 *.xlsx binary
 *.sh text eol=lf
 Dockerfile text eol=lf
+*.md text
+*.ts text
+*.tsx text
+*.css text
+*.mjs text
+*.py text
+*.sql text eol=lf
+*.prisma text eol=lf

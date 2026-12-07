@@ -1,16 +1,19 @@
+import { monthKey } from "./ai/periods";
+
 export type ChartSettings = {
   title: string;
   type: "bar" | "line" | "pie";
   category: string;
   metric: string;
   aggregation: "sum" | "average" | "count";
+  groupByMonth?: boolean;
 };
 
 export type ChartRecommendation = ChartSettings & { reason: string };
 export type CanvasChart = ChartSettings & { id: string; datasetId: string };
 
 export function chartSignature(chart: ChartSettings) {
-  return JSON.stringify([chart.type, chart.category, chart.metric, chart.aggregation]);
+  return JSON.stringify([chart.type, chart.category, chart.metric, chart.aggregation, chart.groupByMonth === true]);
 }
 
 export function normalizeChartRecommendations(value: unknown, columns: string[], numericColumns: string[]): ChartRecommendation[] {
@@ -69,7 +72,7 @@ export function normalizeCanvasCharts(value: unknown, fallbackDatasetId: string)
     const datasetId = typeof input.datasetId === "string" && input.datasetId.trim() ? input.datasetId.trim() : fallbackDatasetId;
     if (!datasetId) continue;
     ids.add(input.id);
-    charts.push({ id: input.id.trim(), title: input.title.trim().slice(0, 120), type: input.type, category: input.category.trim(), metric: input.aggregation === "count" ? "" : metric, aggregation: input.aggregation, datasetId });
+    charts.push({ id: input.id.trim(), title: input.title.trim().slice(0, 120), type: input.type, category: input.category.trim(), metric: input.aggregation === "count" ? "" : metric, aggregation: input.aggregation, datasetId, ...(input.groupByMonth === true ? { groupByMonth: true } : {}) });
     if (charts.length === 30) break;
   }
   return charts;
@@ -94,7 +97,8 @@ const axisLabel = (value: unknown) => (typeof value === "string" && value.trim()
 export function chartData(rows: Record<string, unknown>[], chart: ChartSettings) {
   const groups = new Map<string, { sum: number; count: number }>();
   for (const row of rows) {
-    const label = axisLabel(row[chart.category]);
+    const label = chart.groupByMonth ? monthKey(row[chart.category]) : axisLabel(row[chart.category]);
+    if (!label) continue;
     const raw = row[chart.metric];
     const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
     if (chart.aggregation !== "count" && !Number.isFinite(value)) continue;
@@ -107,6 +111,6 @@ export function chartData(rows: Record<string, unknown>[], chart: ChartSettings)
   if (chart.type === "line") labels.sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
   return { labels, values: labels.map((label) => {
     const group = groups.get(label)!;
-    return chart.aggregation === "average" ? group.sum / group.count : group.sum;
+    return chart.aggregation === "average" ? group.sum / group.count : chart.groupByMonth && chart.aggregation === "sum" ? Math.round(group.sum * 100) / 100 : group.sum;
   }) };
 }

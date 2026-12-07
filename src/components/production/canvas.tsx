@@ -1,6 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { RoundedSelect } from "@/components/rounded-select";
+import { useActionDialog } from "@/components/action-dialog";
 import { useEffect, useState, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -16,6 +17,7 @@ const chartIcons = { bar: BarChart3, line: ChartLine, pie: ChartPie };
 
 export default function ProductionCanvas() {
   const { text, locale } = useText();
+  const { ask, confirmation } = useActionDialog();
   const datasets = useResource<{ datasets: Dataset[] }>("/api/datasets");
   const [datasetId, setDatasetId] = useState("");
   const detail = useResource<{ dataset: Dataset }>(datasetId ? "/api/datasets/" + datasetId : "");
@@ -28,6 +30,7 @@ export default function ProductionCanvas() {
   const [metric, setMetric] = useState("");
   const [type, setType] = useState<CanvasChart["type"]>("bar");
   const [aggregation, setAggregation] = useState<CanvasChart["aggregation"]>("sum");
+  const [groupByMonth, setGroupByMonth] = useState(false);
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const [recommending, setRecommending] = useState(false);
@@ -40,21 +43,31 @@ export default function ProductionCanvas() {
 
   useEffect(() => {
     request<{ config: Config | null }>("/api/canvas").then(({ config }) => {
-      const fromUrl = new URLSearchParams(window.location.search).get("dataset");
+      const query = new URLSearchParams(window.location.search);
+      const fromUrl = query.get("dataset");
       const initialDataset = fromUrl || config?.datasetId || "";
-      const stored = normalizeCanvasCharts(config?.charts, initialDataset);
+      const stored = normalizeCanvasCharts(config?.charts, config?.datasetId ?? "");
       const scoped = chartsForDataset(stored, initialDataset);
       currentDataset.current = initialDataset;
       setDatasetId(initialDataset);
       setCharts(stored);
       setActive((scoped.find((chart) => chart.id === config?.chartType) ?? scoped[0])?.id ?? "");
+      const requestedCategory = query.get("category");
+      const requestedMetric = query.get("metric");
+      if (fromUrl && requestedCategory && requestedMetric) {
+        setCategory(requestedCategory);
+        setMetric(requestedMetric);
+        setType("line");
+        setGroupByMonth(true);
+        setShowAdd(true);
+      }
       setLoaded(true);
     }).catch((problem) => setFailure(String(problem)));
   }, []);
 
   const datasetList = datasets.data?.datasets;
   const detailData = detail.data;
-  const datasetDocument = detailData?.dataset.id === datasetId
+  const datasetDocument = detailData?.dataset.id === datasetId && detailData.dataset.status !== "PROCESSING"
     ? detailData.dataset.evidence?.find((item) => item.kind === "TABLE" || item.kind === "OCR")?.content
     : undefined;
   const columns = datasetDocument?.columns ?? [];
@@ -66,9 +79,10 @@ export default function ProductionCanvas() {
     }).length / rows.length >= 0.7
   );
   const scopedCharts = charts.filter((chart) => chart.datasetId === datasetId && (!datasetList?.length || datasetList.some((item) => item.id === chart.datasetId)));
-  const visibleCharts = columns.length ? scopedCharts.filter((chart) => chartMatchesColumns(chart, columns)) : scopedCharts;
+  const visibleCharts = datasetDocument ? scopedCharts.filter((chart) => chartMatchesColumns(chart, columns)) : [];
   const selected = visibleCharts.find((item) => item.id === active) ?? visibleCharts[0];
   const activeId = selected?.id ?? "";
+  const savedActiveId = activeId || active;
 
   useEffect(() => {
     if (!loaded) return;
@@ -76,7 +90,7 @@ export default function ProductionCanvas() {
     const timer = window.setTimeout(() => {
       setSaving(true);
       saveQueue.current = saveQueue.current.catch(() => undefined).then(() =>
-        request("/api/canvas", "PUT", { components: charts.map((item) => item.id), chartType: activeId, datasetId, charts })
+        request("/api/canvas", "PUT", { components: charts.map((item) => item.id), chartType: savedActiveId, datasetId, charts })
       ).then(() => {
         if (version === saveVersion.current) setNotice(locale === "zh" ? "已保存到云端" : "Saved to database");
       }).catch((problem) => {
@@ -86,7 +100,7 @@ export default function ProductionCanvas() {
       });
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [charts, activeId, datasetId, loaded, locale]);
+  }, [charts, savedActiveId, datasetId, loaded, locale]);
   const { labels, values } = selected ? chartData(rows, selected) : { labels: [], values: [] };
   const option = {
     tooltip: { trigger: selected?.type === "pie" ? "item" : "axis", confine: true },
@@ -110,6 +124,7 @@ export default function ProductionCanvas() {
     setAdvice(null);
     setCategory("");
     setMetric("");
+    setGroupByMonth(false);
     setNotice("");
     setFailure("");
   }
@@ -158,12 +173,13 @@ export default function ProductionCanvas() {
     {showAdd && <section className="panel panel-pad chart-form">
       <label>{text("标题", "Title")}<input className="auth-input" maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
       <label>{text("图表类型", "Chart type")}<RoundedSelect className="auth-input" value={type} onChange={(event) => setType(event.target.value as CanvasChart["type"])}>{Object.entries(chartLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</RoundedSelect></label>
-      <label>{text("分类字段", "Category")}<RoundedSelect className="auth-input" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">{text("选择字段", "Select column")}</option>{columns.map((item) => <option key={item}>{item}</option>)}</RoundedSelect></label>
+      <label>{text("分类字段", "Category")}<RoundedSelect className="auth-input" value={category} onChange={(event) => { setCategory(event.target.value); setGroupByMonth(false); }}><option value="">{text("选择字段", "Select column")}</option>{columns.map((item) => <option key={item}>{item}</option>)}</RoundedSelect></label>
       <label>{text("数值字段", "Metric")}<RoundedSelect className="auth-input" disabled={aggregation === "count"} value={metric} onChange={(event) => setMetric(event.target.value)}><option value="">{text("选择字段", "Select column")}</option>{numericColumns.map((item) => <option key={item}>{item}</option>)}</RoundedSelect></label>
       <label>{text("汇总方式", "Aggregation")}<RoundedSelect className="auth-input" value={aggregation} onChange={(event) => setAggregation(event.target.value as CanvasChart["aggregation"])}>{Object.entries(aggregationLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</RoundedSelect></label>
+      {groupByMonth && <label className="setting-row"><input type="checkbox" checked onChange={() => setGroupByMonth(false)}/>{text("日期按月汇总", "Group dates by month")}</label>}
       <button className="send-button" disabled={!columns.includes(category) || (aggregation !== "count" && !numericColumns.includes(metric)) || charts.length >= 30} onClick={() => {
         const id = crypto.randomUUID();
-        setCharts((current) => [...current, { id, title: title.trim() || category, type, category, metric: aggregation === "count" ? "" : metric, aggregation, datasetId }]);
+        setCharts((current) => [...current, { id, title: title.trim() || (groupByMonth ? text(`${metric || category}按月统计`, `Monthly ${metric || category}`) : category), type, category, metric: aggregation === "count" ? "" : metric, aggregation, datasetId, ...(groupByMonth ? { groupByMonth: true } : {}) }]);
         setActive(id); setShowAdd(false); setNotice(""); setFailure(""); setSaving(true);
       }}>{text("创建图表", "Create chart")}</button>
     </section>}
@@ -173,11 +189,15 @@ export default function ProductionCanvas() {
         {!visibleCharts.length && <p className="page-muted">{datasetId ? text("当前数据集还没有图表，可以手动添加或导入AI推荐。", "No charts for this dataset yet. Create one or import an AI recommendation.") : text("先选择数据集，图表按数据集分别保存。", "Select a dataset first; charts are stored per dataset.")}</p>}
         {visibleCharts.map((chart) => <div className="canvas-item-row" key={chart.id}>
           <button className={"canvas-item " + (activeId === chart.id ? "active" : "")} onClick={() => setActive(chart.id)}>{chart.title}</button>
-          <button className="canvas-delete" aria-label={text("删除图表 ", "Delete chart ") + chart.title} onClick={() => {
-            const next = charts.filter((item) => item.id !== chart.id); setCharts(next);
-            if (active === chart.id) setActive("");
-            setNotice(""); setSaving(true);
-          }}>×</button>
+          <button className="canvas-delete" aria-label={text("删除图表 ", "Delete chart ") + chart.title} onClick={() => ask({
+            title: text("删除图表", "Delete chart"), subject: chart.title, danger: true,
+            description: text("将从当前画布移除此图表。数据集会保留。", "This chart will be removed from the canvas. The dataset is retained."),
+            button: text("确认删除", "Delete chart"), run: () => {
+              setCharts((current) => current.filter((item) => item.id !== chart.id));
+              if (active === chart.id) setActive("");
+              setNotice(""); setSaving(true);
+            },
+          })}>×</button>
         </div>)}
         <div className="chart-recommendations">
           <div className="chart-recommendations-heading"><Sparkles size={16} /><h4>{text("AI 图表推荐", "AI chart recommendations")}</h4></div>
@@ -207,7 +227,8 @@ export default function ProductionCanvas() {
           const url = chartRef.current?.getDataURL({ type: "png", pixelRatio: 2, backgroundColor: "#07111e" });
           if (url) { const anchor = document.createElement("a"); anchor.href = url; anchor.download = selected.title + ".png"; anchor.click(); }
         }}>{text("导出 PNG", "Export PNG")}</button>}</div>
-        {selected ? <div className="board-chart"><Chart option={option} onChartReady={(chart) => { chartRef.current = chart; }} style={{ height: "100%", width: "100%" }} notMerge /></div> : <div className="report-empty">{datasetId ? text("当前数据集还没有图表，手动添加图表或导入AI推荐。", "No charts for this dataset yet. Create a chart or import an AI recommendation.") : text("选择数据集，手动添加图表或导入AI推荐。", "Select a dataset, then create a chart or import an AI recommendation.")}</div>}
+        {selected && values.length ? <div className="board-chart"><Chart option={option} onChartReady={(chart) => { chartRef.current = chart; }} style={{ height: "100%", width: "100%" }} notMerge /></div> : <div className="report-empty">{selected ? text("图表没有可汇总的数据。", "There are no values to summarize.") : datasetId ? text("当前数据集还没有图表，手动添加图表或导入AI推荐。", "No charts for this dataset yet. Create a chart or import an AI recommendation.") : text("选择数据集，手动添加图表或导入AI推荐。", "Select a dataset, then create a chart or import an AI recommendation.")}</div>}
+        {selected && values.length > 0 && <details className="evidence-strip"><summary>{text("查看图表数值", "View chart values")}</summary><div className="data-table-wrap"><table className="data-table"><thead><tr><th scope="col">{selected.category}</th><th scope="col">{aggregationLabels[selected.aggregation]}</th></tr></thead><tbody>{labels.map((label, index) => <tr key={label}><th scope="row">{label}</th><td>{values[index]}</td></tr>)}</tbody></table></div></details>}
         <div className="board-footer"><span>{rows.length} {text("源数据行", "source rows")}</span><span>{selected ? `${selected.category} · ${selected.metric || text("记录数", "Records")} · ${aggregationLabels[selected.aggregation]}` : ""}</span></div>
       </section>
     </div>
@@ -215,5 +236,6 @@ export default function ProductionCanvas() {
       <div className="chart-recommendations-heading"><Sparkles size={18} /><h3>{text("AI 推荐说明", "AI recommendation details")}</h3></div>
       <div className="prose-report chart-advice-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]}>{advice.answer}</ReactMarkdown></div>
     </section>}
+    {confirmation}
   </WorkspaceShell>;
 }

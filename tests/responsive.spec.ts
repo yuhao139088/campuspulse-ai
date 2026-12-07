@@ -7,7 +7,7 @@ async function login(page: Page) {
     secret: "playwright-test-secret",
     maxAge: 3600,
   });
-  await page.context().addCookies([{ name: "next-auth.session-token", value: sessionToken, url: "http://127.0.0.1:3390" }]);
+  await page.context().addCookies([{ name: "next-auth.session-token", value: sessionToken, domain: "127.0.0.1", path: "/" }]);
   await page.goto("/dashboard");
   await expect(page.locator(".app-shell")).toBeVisible();
 }
@@ -16,7 +16,7 @@ test("workspace pages fit mobile and tablet widths with reachable navigation", a
   test.setTimeout(120_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.route("**/api/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ user: { id: "demo-user", name: "郑宇豪", email: "demo@campuspulse.local" }, expires: "2099-01-01T00:00:00.000Z" }) }));
-  await page.route("**/api/datasets/mobile-sample", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ dataset: { id: "mobile-sample", name: "移动端检查数据集", description: "用于验证小屏数据表格与字段详情。", rowCount: 2, columnCount: 3, healthScore: 96, sourceType: "CSV", status: "READY", updatedAt: "2026-11-10T00:00:00.000Z", evidence: [{ kind: "STRUCTURED", content: { columns: ["活动名称", "报名人数", "签到人数"], rows: [{ "活动名称": "校园文化节", "报名人数": 128, "签到人数": 97 }, { "活动名称": "社团招新", "报名人数": 86, "签到人数": 72 }], dictionary: [{ field: "活动名称", meaning: "校园活动标题", type: "text" }], profile: { missingCells: 0, numericColumns: ["报名人数", "签到人数"] }, duplicates: 0 } }] } }) }));
+  await page.route(/\/api\/datasets\/mobile-sample(?:\?page=\d+)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ dataset: { id: "mobile-sample", name: "移动端检查数据集", description: "用于验证小屏数据表格与字段详情。", rowCount: 2, columnCount: 3, healthScore: 96, sourceType: "CSV", status: "READY", updatedAt: "2026-11-10T00:00:00.000Z", evidence: [{ kind: "TABLE", content: { columns: ["活动名称", "报名人数", "签到人数"], rows: [{ "活动名称": "校园文化节", "报名人数": 128, "签到人数": 97 }, { "活动名称": "社团招新", "报名人数": 86, "签到人数": 72 }], dictionary: [{ field: "活动名称", meaning: "校园活动标题", type: "text" }], profile: { missingCells: 0, numericColumns: ["报名人数", "签到人数"] }, duplicates: 0 } }] } }) }));
   await login(page);
 
   for (const width of [320, 360, 390, 430, 768, 820, 1024, 1280, 1440]) {

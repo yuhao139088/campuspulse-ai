@@ -11,9 +11,11 @@ import { sendCode, normalizePhone } from "@/lib/security/verification";
 import { smsConfigured } from "@/lib/security/sms";
 import { callAI } from "@/lib/ai/provider";
 import { captchaConfig } from "@/lib/security/captcha";
+import { moderationSchema, moderationSettings, testModeration } from "@/lib/security/moderation";
 
 const serviceUrl = z.string().url().refine((value) => { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password && !/^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i.test(url.hostname); }, "Use a public HTTPS service URL");
 const schemas = {
+  moderation: moderationSchema,
   site: z.object({ name: z.string().trim().min(2).max(60), description: z.string().max(300), announcement: z.string().max(500), supportEmail: z.union([z.string().email(), z.literal("")]), defaultLocale: z.enum(["zh", "en"]) }).strict(),
   authentication: z.object({ registrationEnabled: z.boolean(), passwordLogin: z.boolean(), phoneLogin: z.boolean(), emailVerification: z.boolean(), totpAllowed: z.boolean(), smsEnabled: z.boolean(), smtpHost: z.string().regex(/^[a-zA-Z0-9.-]+$/).min(3).max(253), smtpPort: z.number().int().min(1).max(65535), smtpSecure: z.boolean(), smtpUser: z.string().max(254), smtpFrom: z.string().email(), smtpPassword: z.string().max(300).optional(), smsProvider: z.enum(["gateway", "ihuyi", "aliyun"]).default("gateway"), smsAccount: z.string().max(100).default(""), smsUrl: z.union([serviceUrl, z.literal("")]), smsToken: z.string().max(500).optional(), smsTemplate: z.string().max(120), smsSign: z.string().max(80), smsScheme: z.string().regex(/^[A-Za-z0-9_-]{1,11}$/).default("CampusPulse"), smsTemplateChange: z.string().regex(/^\d+$/).max(120).default("100002"), smsTemplateReset: z.string().regex(/^\d+$/).max(120).default("100003"), smsTemplateBind: z.string().regex(/^\d+$/).max(120).default("100004"), smsTemplateVerify: z.string().regex(/^\d+$/).max(120).default("100005"), githubEnabled: z.boolean(), githubClientId: z.string().max(100).default(""), githubClientSecret: z.string().max(300).optional() }).strict(),
   ai: z.object({ enabled: z.boolean(), baseUrl: serviceUrl, model: z.string().min(1).max(150), visionModel: z.string().min(1).max(150), apiKey: z.string().max(500).optional(), timeout: z.number().int().min(15).max(180) }).strict(),
@@ -23,20 +25,21 @@ const schemas = {
 export async function GET() {
   try {
     await platformAccess();
-    const [authentication, ai, site, uploads, captcha, logs] = await Promise.all([securityConfig(), aiConfig(), siteConfig(), uploadConfig(), captchaConfig(), prisma.auditLog.findMany({ where: { action: { startsWith: "platform." } }, take: 50, orderBy: { createdAt: "desc" } })]);
+    const [authentication, ai, site, uploads, captcha, logs, moderation] = await Promise.all([securityConfig(), aiConfig(), siteConfig(), uploadConfig(), captchaConfig(), prisma.auditLog.findMany({ where: { action: { startsWith: "platform." } }, take: 50, orderBy: { createdAt: "desc" } }), moderationSettings()]);
     const { smtpPassword, smsToken, githubClientSecret, ...safeAuth } = authentication;
     const { apiKey, ...safeAi } = ai;
-    return NextResponse.json({ authentication: { ...safeAuth, smtpPasswordConfigured: !!smtpPassword, smsTokenConfigured: !!smsToken, githubClientSecretConfigured: !!githubClientSecret }, ai: { ...safeAi, apiKeyConfigured: !!apiKey }, captcha: { enabled: captcha.enabled, normalAppId: captcha.normalAppId, invisibleAppId: captcha.invisibleAppId, normalSecretConfigured: !!captcha.normalSecret, invisibleSecretConfigured: !!captcha.invisibleSecret, secretIdConfigured: !!captcha.secretId, secretKeyConfigured: !!captcha.secretKey }, site, uploads, logs, infrastructure: { database: "PostgreSQL", storage: "S3 compatible, private", storageEndpoint: process.env.S3_ENDPOINT, bucket: process.env.S3_BUCKET, secretStorage: "AES-256-GCM", oauth: githubOAuth(authentication) ? "GitHub OAuth ready" : "GitHub OAuth pending credentials", oauthCallback: githubRedirectUri() } });
+    const { moderationToken, ...safeModeration } = moderation;
+    return NextResponse.json({ moderation: { ...safeModeration, moderationTokenConfigured: Boolean(moderationToken) }, authentication: { ...safeAuth, smtpPasswordConfigured: !!smtpPassword, smsTokenConfigured: !!smsToken, githubClientSecretConfigured: !!githubClientSecret }, ai: { ...safeAi, apiKeyConfigured: !!apiKey }, captcha: { enabled: captcha.enabled, normalAppId: captcha.normalAppId, invisibleAppId: captcha.invisibleAppId, normalSecretConfigured: !!captcha.normalSecret, invisibleSecretConfigured: !!captcha.invisibleSecret, secretIdConfigured: !!captcha.secretId, secretKeyConfigured: !!captcha.secretKey }, site, uploads, logs, infrastructure: { database: "PostgreSQL", storage: "S3 compatible, private", storageEndpoint: process.env.S3_ENDPOINT, bucket: process.env.S3_BUCKET, secretStorage: "AES-256-GCM", oauth: githubOAuth(authentication) ? "GitHub OAuth ready" : "GitHub OAuth pending credentials", oauthCallback: githubRedirectUri() } });
   } catch (error) { return apiFailure(error); }
 }
 export async function PUT(request: Request) {
   try {
     const user = await platformAccess();
-    const body = z.object({ section: z.enum(["site", "authentication", "ai", "uploads", "captcha"]), value: z.unknown() }).parse(await request.json());
+    const body = z.object({ section: z.enum(["site", "authentication", "ai", "uploads", "captcha", "moderation"]), value: z.unknown() }).parse(await request.json());
     const value = schemas[body.section].parse(body.value) as Record<string, string | number | boolean | undefined>;
     const existing = await prisma.systemConfig.findUnique({ where: { id: body.section } });
     const saved = { ...(existing?.value as object ?? {}), ...value };
-    const secretFields = ["smtpPassword", "smsToken", "apiKey", "normalSecret", "invisibleSecret", "secretId", "secretKey", "githubClientSecret"];
+    const secretFields = ["smtpPassword", "smsToken", "apiKey", "normalSecret", "invisibleSecret", "secretId", "secretKey", "githubClientSecret", "moderationToken"];
     for (const field of secretFields) {
       if (typeof value[field] === "string" && value[field]) saved[field as keyof typeof saved] = encryptSecret(value[field]) as never;
       else if (field in value) {
@@ -44,6 +47,8 @@ export async function PUT(request: Request) {
         else delete saved[field as keyof typeof saved];
       }
     }
+    if (body.section === "moderation" && typeof existing?.value === "object" && existing.value && !Array.isArray(existing.value) &&
+      existing.value.endpoint !== value.endpoint && !value.moderationToken) delete saved.moderationToken;
     if (body.section === "authentication") {
       const current = await securityConfig();
       const configured = smsConfigured({ ...current, ...value, smsToken: String(value.smsToken || current.smsToken || "") } as typeof current);
@@ -61,7 +66,12 @@ export async function PUT(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await platformAccess();
-    const data = z.object({ action: z.enum(["smtp_test", "sms_test", "ai_test"]), email: z.string().email().optional(), phone: z.string().max(30).optional() }).parse(await request.json());
+    const data = z.object({ action: z.enum(["smtp_test", "sms_test", "ai_test", "moderation_test"]), email: z.string().email().optional(), phone: z.string().max(30).optional() }).parse(await request.json());
+    if (data.action === "moderation_test") {
+      const decision = await testModeration();
+      await audit(user.id, (await getPersonalSpace(user.id)).id, "platform.moderation.test", { decision });
+      return NextResponse.json({ ok: true, decision });
+    }
     if (data.action === "sms_test") {
       if (!data.phone) throw new ApiError(400, "Test phone number required");
       const phone = normalizePhone(data.phone);
