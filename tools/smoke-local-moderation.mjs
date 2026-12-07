@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { encode } from "next-auth/jwt";
+import { chromium, expect } from "@playwright/test";
 
 const secret = "isolated-local-moderation-smoke";
 const appPort = Number(process.env.CAMPUSPULSE_SMOKE_PORT ?? 3395);
@@ -13,8 +14,9 @@ const appUrl = `http://127.0.0.1:${appPort}`;
 const adminId = "fixture-admin";
 const userId = "fixture-user";
 const datasetId = "fixture-attendance";
+const offlinePrompt = "FIXTURE_FOR_OFFLINE_REVIEW";
 const db = await PGlite.create();
-const socket = new PGLiteSocketServer({ db, port: 0, host: "127.0.0.1" });
+const socket = new PGLiteSocketServer({ db, port: 0, host: "127.0.0.1", maxConnections: 20 });
 let app;
 let output = "";
 let classifierRequests = 0;
@@ -39,12 +41,78 @@ const provider = createServer(async (request, response) => {
   const content = input.messages.at(-1).content;
   const moderation = input.messages[0]?.content.startsWith("You classify");
   if (moderation) classifierRequests++;
+  if (moderation && content === offlinePrompt) { response.writeHead(503).end(); return; }
   const result = moderation
     ? { decision: typeof content === "string" && content.includes("FIXTURE_FOR_MANUAL_REVIEW") ? "review" : "allow" }
     : { text: "社团签到 27", fields: { table: [{ attendance: "21" }, { attendance: "3" }] } };
   response.writeHead(200, { "Content-Type": "application/json" });
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) } }] }));
 });
+
+async function workspacePage(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  await page.context().addCookies([{ name: "next-auth.session-token", value: await token(userId), url: appUrl }]);
+  // PGlite multiplexes one PostgreSQL session, so serialize the browser's API requests.
+  let pending = Promise.resolve();
+  await page.route("**/api/**", (route) => {
+    const response = pending.then(async () => { await route.fulfill({ response: await route.fetch() }); });
+    pending = response.catch(() => undefined);
+    return response;
+  });
+  return page;
+}
+
+async function closeWorkspacePage(page) {
+  await page.unrouteAll({ behavior: "wait" });
+  await page.close();
+}
+
+async function checkWorkspaceLayout(browser, analysisId, reportId) {
+  const page = await workspacePage(browser);
+  try {
+    const pages = [
+      ["/dashboard", ".grid-main"], ["/datasets", ".dataset-card"], [`/datasets/${datasetId}`, "#data-preview table tbody tr"],
+      [`/analysis?analysis=${analysisId}`, ".analysis-source-link"], [`/canvas?dataset=${datasetId}`, ".chart-recommendations"],
+      [`/reports?report=${reportId}`, ".prose-report"], ["/settings", ".account-security"], ["/admin", ".admin-tabs"],
+    ];
+    for (const [path, content] of pages) {
+      await page.setViewportSize({ width: 320, height: 900 });
+      await page.goto(appUrl + path);
+      await expect(page.locator(content).first()).toBeVisible();
+      for (const width of [320, 390, 768, 1440, 2549]) {
+        await page.setViewportSize({ width, height: 900 });
+        const layout = await page.evaluate(async () => {
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const overlap = [];
+          for (const group of document.querySelectorAll(".page-toolbar, .detail-actions, .data-preview-heading, .result-header, .report-downloads, .admin-tabs, .system-config-actions, .top-actions, .security-block-actions")) {
+            const items = [...group.children].filter((child) => child.getClientRects().length).map((child) => child.getBoundingClientRect());
+            if (items.some((a, index) => items.slice(index + 1).some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1))) overlap.push(group.className);
+          }
+          const overflowing = [...document.querySelectorAll(".content, .content *")].filter((child) => child.getBoundingClientRect().right > innerWidth + 1 && !child.closest(".data-table-wrap, .system-console-nav")).map((child) => `${child.getAttribute("class") || child.tagName} ${Math.round(child.getBoundingClientRect().right)}`).slice(0, 12);
+          return { width: document.documentElement.scrollWidth, viewport: innerWidth, overlap, overflowing };
+        });
+        assert.ok(layout.width <= width + 1, `${path} overflows at ${width}px (${layout.width}px, viewport ${layout.viewport}px, ${layout.overflowing.join(", ")})`);
+        assert.deepEqual(layout.overlap, [], `${path} has overlapping controls at ${width}px`);
+        if (content === ".analysis-source-link") {
+          const gap = await page.locator(content).evaluate((link) => link.getBoundingClientRect().top - link.previousElementSibling.getBoundingClientRect().bottom);
+          assert.ok(gap >= 15, `Analysis title needs space above its source link at ${width}px`);
+        }
+        if (content.startsWith("#data-preview")) {
+          const heading = page.locator(".data-preview-heading");
+          await expect(heading.getByRole("button", { name: "刷新数据" })).toBeVisible();
+          const gap = await heading.evaluate((element) => element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().bottom);
+          assert.ok(gap >= 15, `Refresh needs space above the data table at ${width}px`);
+        }
+      }
+      if (content.startsWith("#data-preview")) {
+        const reload = page.waitForResponse((response) => response.url().endsWith(`/api/datasets/${datasetId}?page=1`) && response.ok());
+        await page.getByRole("button", { name: "刷新数据" }).click();
+        await reload;
+      }
+    }
+    console.log("Passed eight populated workspace layouts at 320, 390, 768, 1440 and 2549 px, including the analysis source gap and data refresh action.");
+  } finally { await closeWorkspacePage(page); }
+}
 
 async function token(id) {
   return await encode({ secret, token: { sub: id, authVersion: 0, name: id, email: id + "@example.test" }, maxAge: 600 });
@@ -94,7 +162,7 @@ try {
     if (attempt === 99) throw new Error("Local app did not start");
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  const settings = { enabled: true, provider: "ai", endpoint: "", aiText: true, savedText: true, imageText: false, imageFile: false, failClosed: true, timeout: 8 };
+  const settings = { enabled: true, provider: "ai", endpoint: "", aiText: true, savedText: true, imageText: false, imageFile: false, timeout: 8 };
   await checked(await call(adminId, "/api/platform/config", { section: "moderation", value: settings }, "PUT"), 200);
   await checked(await call(adminId, "/api/platform/config", { action: "moderation_test" }), 200);
   const title = "FIXTURE_FOR_MANUAL_REVIEW";
@@ -115,6 +183,45 @@ try {
   assert.equal(classifierRequests, 2);
   const stored = (await db.query('SELECT "content" FROM "ModerationCase"')).rows[0].content;
   assert.ok(stored && !stored.includes(title));
+  const outage = await checked(await call(userId, "/api/tasks", { title: offlinePrompt }), 409).json();
+  assert.match(outage.error, /Online moderation unavailable/);
+  const outageId = outage.error.match(/CP-[0-9A-F]{18}/)?.[0];
+  assert.ok(outageId);
+  assert.equal((await checked(await call(userId, "/api/tasks", { title: offlinePrompt }), 409).json()).error, outage.error);
+  assert.equal(classifierRequests, 3);
+  const queue = await checked(await call(adminId, "/api/platform/moderation?status=PENDING"), 200).json();
+  assert.ok(queue.entries.some((entry) => entry.id === outageId && entry.source === "ai_unavailable"));
+  assert.equal((await db.query('SELECT COUNT(*)::int AS count FROM "ActionTask"')).rows[0].count, 1);
+  await checked(await call(adminId, "/api/platform/moderation", { id: outageId, status: "APPROVED" }, "PATCH"), 200);
+  await checked(await call(userId, "/api/tasks", { title: offlinePrompt }), 201);
+
+  if (process.env.CAMPUSPULSE_SMOKE_BROWSER === "1") {
+    const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL });
+    const page = await workspacePage(browser);
+    try {
+      await page.goto(appUrl + `/analysis?dataset=${datasetId}`);
+      await page.getByRole("textbox", { name: "分析问题" }).fill(offlinePrompt);
+      await page.getByRole("button", { name: "开始分析" }).click();
+      const dialog = page.getByRole("dialog", { name: "已转人工复核" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(/CP-[0-9A-F]{18}/);
+      await expect(dialog.getByRole("button", { name: "关闭审核提示" })).toBeFocused();
+      assert.ok((await dialog.boundingBox()).width < 390);
+      await dialog.getByRole("button", { name: "查询审核状态" }).click();
+      await expect(dialog.getByRole("status")).toHaveText("管理员尚未复核。");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await page.getByRole("button", { name: "查看审核详情" }).click();
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "知道了" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole("textbox", { name: "分析问题" })).toHaveValue(offlinePrompt);
+      console.log("Passed mobile browser outage dialog, case status check, Escape and reopening through the streamed analysis flow.");
+    } finally {
+      await closeWorkspacePage(page);
+      await browser.close();
+    }
+  }
 
   const analysis = await checked(await call(userId, "/api/ai/analyze", { datasetId, prompt: "10 月签到总数是多少？", locale: "zh" }), 200).json();
   assert.equal(analysis.period.periods[0].total, 1711);
@@ -123,6 +230,11 @@ try {
   assert.match(report.markdown, /1711/);
   const reports = await checked(await call(userId, "/api/reports"), 200).json();
   assert.equal(reports.reports[0].content, undefined);
+  if (process.env.CAMPUSPULSE_SMOKE_BROWSER === "1") {
+    const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL });
+    try { await checkWorkspaceLayout(browser, analysis.id, report.report.id); }
+    finally { await browser.close(); }
+  }
 
   const image = await readFile("data/test-materials/07-ocr-workshop.png");
   const form = new FormData();
@@ -138,7 +250,7 @@ try {
   assert.deepEqual(corrected.dataset.evidence[0].content.rows, [{ attendance: "27" }, { attendance: "13" }]);
   const original = await checked(await call(userId, photoUrl + "/download?preview=1"), 200).arrayBuffer();
   assert.deepEqual(Buffer.from(original), image);
-  console.log(`Passed ${migrations.length} migrations, scoped AI moderation, manual approval and replay, PostgreSQL paging, verified report reuse, and upload/OCR/correction/download with local provider fixtures.`);
+  console.log(`Passed ${migrations.length} migrations, scoped AI moderation, outage fallback, manual approval and replay, PostgreSQL paging, verified report reuse, and upload/OCR/correction/download with local provider fixtures.`);
 } catch (error) {
   console.error(output);
   throw error;

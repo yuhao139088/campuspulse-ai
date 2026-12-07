@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { RefreshCw } from "lucide-react";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { useResource, useText, Notice, Dataset, request } from "./shared";
 import { useActionDialog } from "@/components/action-dialog";
@@ -80,8 +81,11 @@ export default function DatasetDetail({ id }: { id: string }) {
       {document?.ocr && <details className="panel panel-pad" style={{ marginTop: 20 }} open={awaitingReview || undefined}>
         <summary>OCR · {document.ocr.model}</summary><p className="page-muted">{document.ocr.method}</p><pre className="source-text">{document.ocr.text}</pre>
       </details>}
-      <section id="data-preview" className="panel panel-pad" style={{ marginTop: 20 }}>
-        <h3>{awaitingReview ? text("校对识别结果", "Review extracted data") : text("数据预览", "Data preview")}</h3>
+      <section id="data-preview" className="panel panel-pad" style={{ marginTop: 20 }} aria-busy={loading || busy}>
+        <div className="section-heading data-preview-heading">
+          <h3>{awaitingReview ? text("校对识别结果", "Review extracted data") : text("数据预览", "Data preview")}</h3>
+          <button className="language-button" type="button" disabled={loading || busy} onClick={() => void refresh()}><RefreshCw size={15} aria-hidden="true"/>{text("刷新数据", "Refresh data")}</button>
+        </div>
         {awaitingReview && <p className="notice-card">{text("请对照原图和识别文本修正单元格，确认后即可分析。", "Compare the cells with the original image and extracted text, then confirm to enable analysis.")}</p>}
         {awaitingReview && <><button className="language-button" type="button" aria-expanded={showOriginal} onClick={() => setShowOriginal(!showOriginal)}>{showOriginal ? text("收起原图", "Hide original image") : text("查看原图", "Show original image")}</button>
           {showOriginal && <a className="review-original" href={`${source}/download?preview=1`} target="_blank" rel="noreferrer">
@@ -129,13 +133,12 @@ export default function DatasetDetail({ id }: { id: string }) {
           }}>{text("取消补录", "Remove addition")}</button></td></tr>)}</tbody></table></div>
         </details>}
         {awaitingReview && (removed.length > 0 || added.length > 0) && <p className="page-muted" role="status">{text(`待移除 ${removed.length} 行 · 待补录 ${added.length} 行`, `${removed.length} to remove · ${added.length} to append`)}</p>}
-        <div className="report-downloads">
+        {(pages > 1 || awaitingReview) && <div className="report-downloads">
           {pages > 1 && <><button className="language-button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{text("上一页", "Previous")}</button><span className="page-muted" role="status">{currentPage + 1} / {pages}</span><button className="language-button" disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>{text("下一页", "Next")}</button></>}
           {awaitingReview && <><button className="language-button" disabled={busy || added.length >= 200} onClick={() => setAdded((items) => [...items, { key: crypto.randomUUID(), values: {} }])}>{text("补录一行", "Append row")}</button>
           <button className="send-button" disabled={busy || rowCount - removed.length + added.length < 1 || added.some(({ values }) => !Object.values(values).some((value) => value.trim()))} onClick={() => void confirmImage()}>{busy ? text("正在保存…", "Saving…") : text("确认数据", "Confirm data")}</button></>}
-        </div>
+        </div>}
       </section>
-      <button className="language-button" onClick={() => void refresh()}>{text("刷新", "Refresh")}</button>
     </>}
     {confirmation}
   </WorkspaceShell>;

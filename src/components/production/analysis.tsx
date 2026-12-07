@@ -114,7 +114,7 @@ export default function ProductionAnalysis() {
           <textarea aria-label={text("分析问题", "Analysis question")} rows={4} maxLength={2000} value={prompt} placeholder={text("请输入要分析的问题", "Enter an analysis question")} onChange={(event) => setPrompt(event.target.value)}/>
           <button className="send-button" disabled={busy || datasets.loading || !datasetId || !prompt.trim()}>{text("开始分析", "Analyze")}</button>
         </form>
-        {canStop && !cancelled && stage !== "saving" && <button className="language-button" onClick={() => { setCancelled(true); inFlight.current?.abort(); }}>{text("停止分析", "Stop analysis")}</button>}
+        {canStop && !cancelled && stage !== "saving" && <button className="language-button analysis-stop" type="button" onClick={() => { setCancelled(true); inFlight.current?.abort(); }}>{text("停止分析", "Stop analysis")}</button>}
         <p className="page-muted" role="status">{cancelled ? text("已停止等待分析。问题和数据集已保留。", "Analysis stopped. The question and dataset are retained.") : busy ? stage ? stageLabel[stage] : text("正在读取数据或等待分析结果…", "Reading data or awaiting the analysis…") : ""}</p>
       </section>
       <aside className="panel panel-pad">
@@ -129,7 +129,7 @@ export default function ProductionAnalysis() {
     {answer && result && <article className="analysis-result analysis-result-wide">
       <div className="result-header"><h3>{answer.prompt}</h3><span className="status-badge ready">{result.mode === "computed"
         ? text("服务端统计", "Server-calculated") : result.mode === "demo" ? text("模拟演示数据", "Simulated data") : result.mode === "live" ? text("实时模型", "Live model") : text("历史结果", "Saved result")}{result.mode === "live" && result.model ? " · " + result.model : ""}</span></div>
-      <Link className="language-button" href={sourcePath}>{text("数据来源", "Data source")} · {answer.dataset.name}</Link>
+      <Link className="language-button analysis-source-link" href={sourcePath}><span>{text("数据来源", "Data source")} · {answer.dataset.name}</span></Link>
       <div className="markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]} allowedElements={["p", "strong", "em", "ul", "ol", "li", "blockquote", "code", "pre", "h1", "h2", "h3", "h4", "table", "thead", "tbody", "tr", "td", "th", "hr", "br"]} unwrapDisallowed>{result.answer}</ReactMarkdown></div>
       {period && <section className="section-stack" aria-label={text("已核验统计", "Verified statistics")}>
         <h4>{text("已核验统计", "Verified statistics")}</h4>

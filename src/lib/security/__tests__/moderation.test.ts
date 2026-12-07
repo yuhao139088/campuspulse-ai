@@ -7,7 +7,7 @@ vi.mock("../../prisma", () => ({ prisma: { moderationCase: { findUnique: mocks.r
 vi.mock("../../access", () => ({ audit: async () => undefined }));
 vi.mock("../moderation-gateway", async (importOriginal) => ({ ...await importOriginal<object>(), requestModeration: mocks.gateway }));
 
-import { approvedModerationReplay, moderationSchema, reviewContent } from "../moderation";
+import { approvedModerationReplay, moderationSchema, reviewContent, testModeration } from "../moderation";
 import { decryptSecret, encryptSecret } from "../crypto";
 
 const actor = { userId: "user-a", spaceId: "space-a" };
@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.stubEnv("NEXTAUTH_SECRET", "local-moderation-test-secret");
   mocks.systemValue.mockResolvedValue(settings);
   mocks.read.mockResolvedValue(null);
-  mocks.write.mockResolvedValue({ id, status: "PENDING" });
+  mocks.write.mockImplementation(async ({ create }) => ({ id, status: "PENDING", source: create.source }));
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -54,11 +54,38 @@ describe("content moderation", () => {
     expect(mocks.lookup).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ ...actor, stage: "analysis_output" }) }));
   });
 
-  it("handles an unavailable provider according to admin settings", async () => {
+  it.each(["ai", "gateway"])("queues a %s outage even when a legacy setting allowed bypass", async (provider) => {
+    mocks.systemValue.mockResolvedValue({ ...settings, provider, endpoint: "https://reviews.example.com/check", failClosed: false });
+    const upstream = provider === "ai" ? mocks.callAI : mocks.gateway;
+    upstream.mockRejectedValue(new Error("offline"));
+    const check = () => reviewContent(actor, "savedText", "task_create", "offline sample");
+    const failure = { status: 409, message: expect.stringContaining(`Online moderation unavailable · ${id}`) };
+    await expect(check()).rejects.toMatchObject(failure);
+    const { create } = mocks.write.mock.calls[0][0];
+    expect(create.source).toBe(provider + "_unavailable");
+    expect(JSON.parse(decryptSecret(create.content))).toEqual({ type: "text", text: "offline sample" });
+    mocks.read.mockResolvedValue({ id, status: "PENDING", source: create.source });
+    await expect(check()).rejects.toMatchObject(failure);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(mocks.write).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the outage notice for a pending saved output", async () => {
+    mocks.lookup.mockResolvedValue({ id, status: "PENDING", source: "ai_unavailable" });
+    await expect(approvedModerationReplay(actor, "analysis_output", "request")).rejects.toMatchObject({ status: 409, message: expect.stringContaining(`Online moderation unavailable · ${id}`) });
+  });
+
+  it("does not queue an operation cancelled while waiting for moderation", async () => {
+    const controller = new AbortController();
+    mocks.callAI.mockImplementation(async () => { controller.abort(); throw controller.signal.reason; });
+    await expect(reviewContent(actor, "aiText", "analysis_input", "sample", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("reports connection test failures without creating business cases", async () => {
     mocks.callAI.mockRejectedValue(new Error("offline"));
-    await expect(reviewContent(actor, "aiText", "analysis_input", "sample")).rejects.toMatchObject({ status: 503 });
-    mocks.systemValue.mockResolvedValue({ ...settings, failClosed: false });
-    await expect(reviewContent(actor, "aiText", "analysis_input", "sample")).resolves.toBeUndefined();
+    await expect(testModeration()).rejects.toMatchObject({ status: 503 });
+    expect(mocks.write).not.toHaveBeenCalled();
   });
 
   it("supports a third-party verdict but rejects non-public endpoints", async () => {

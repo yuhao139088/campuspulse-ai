@@ -168,7 +168,7 @@ export default function ProductionCanvas() {
       <div><h2 className="page-heading">{text("真实数据图表画布", "Your data chart canvas")}</h2><p className="page-muted" role="status">{saving ? text("正在保存…", "Saving…") : notice}</p></div>
       <button className="send-button" onClick={() => setShowAdd(!showAdd)} disabled={!loaded || !columns.length || charts.length >= 30}>{text("添加图表", "Add chart")}</button>
     </div>
-    <DatasetSelect datasets={datasets.data?.datasets ?? []} value={datasetId} onChange={chooseDataset} />
+    <div className="canvas-dataset-picker"><DatasetSelect datasets={datasets.data?.datasets ?? []} value={datasetId} onChange={chooseDataset} /></div>
     <Notice error={failure || detail.error || datasets.error} />
     {showAdd && <section className="panel panel-pad chart-form">
       <label>{text("标题", "Title")}<input className="auth-input" maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></label>

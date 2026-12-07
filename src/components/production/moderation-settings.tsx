@@ -5,7 +5,7 @@ import { RoundedSelect } from "@/components/rounded-select";
 import { ModerationQueue } from "./moderation-queue";
 
 type Settings = {
-  enabled: boolean; provider: "ai" | "gateway"; endpoint: string; timeout: number; failClosed: boolean;
+  enabled: boolean; provider: "ai" | "gateway"; endpoint: string; timeout: number;
   aiText: boolean; savedText: boolean; imageText: boolean; imageFile: boolean; moderationTokenConfigured: boolean;
 };
 
@@ -22,7 +22,6 @@ export function ModerationSettings({ initial, refresh }: { initial: Settings; re
     ["savedText", "报告编辑、知识资料与任务", "Report edits, references and tasks"],
     ["imageText", "图片识别文本与校对内容", "Extracted and corrected image text"],
     ["imageFile", "上传原图（最高 5 MB）", "Original images (up to 5 MB)"],
-    ["failClosed", "审核服务故障时暂停所选操作", "Pause selected operations if moderation is unavailable"],
   ] as const;
 
   async function apply(test = false) {
@@ -33,8 +32,8 @@ export function ModerationSettings({ initial, refresh }: { initial: Settings; re
         const labels = { allow: text("通过", "Allow"), block: text("拦截", "Block"), review: text("需复核", "Review") };
         setNotice(text("已连接，测试结果为", "Connected. Sample verdict") + " · " + labels[result.decision]);
       } else {
-        const { endpoint, provider, enabled, timeout, failClosed, aiText, savedText, imageText, imageFile } = settings;
-        await request("/api/platform/config", "PUT", { section: "moderation", value: { endpoint, provider, enabled, timeout, failClosed, aiText, savedText, imageText, imageFile, moderationToken: token } });
+        const { endpoint, provider, enabled, timeout, aiText, savedText, imageText, imageFile } = settings;
+        await request("/api/platform/config", "PUT", { section: "moderation", value: { endpoint, provider, enabled, timeout, aiText, savedText, imageText, imageFile, moderationToken: token } });
         setToken("");
         await refresh();
         setNotice(text("审核配置已保存", "Moderation settings saved"));
@@ -44,7 +43,7 @@ export function ModerationSettings({ initial, refresh }: { initial: Settings; re
   }
 
   return <div className="moderation-stack"><section className="system-config-card">
-    <div className="system-section-heading"><h3>{text("内容审核", "Content moderation")}</h3><p>{text("所选内容会发送给配置的审核服务。可疑内容生成编号，由管理员判定。", "Enabled scopes are shared with the configured service. Flagged content receives a case number for manual review.")}</p></div>
+    <div className="system-section-heading"><h3>{text("内容审核", "Content moderation")}</h3><p>{text("所选内容会发送给配置的审核服务。内容被标记或服务不可用时，系统生成编号并送人工复核。", "The configured service reviews content in the selected scopes. Flagged submissions and submissions affected by an outage receive a case number for manual review.")}</p></div>
     <Notice error={failure}/>
     <form onSubmit={(event) => { event.preventDefault(); void apply(); }}>
       <fieldset className="system-form" disabled={busy}>

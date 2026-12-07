@@ -20,6 +20,10 @@ export function ModerationQueue() {
   const endpoint = "/api/platform/moderation";
   const queue = useResource<{ entries: Entry[] }>(endpoint + "?status=" + status);
   const labels = { PENDING: text("待审核", "Pending"), APPROVED: text("已通过", "Approved"), REJECTED: text("已拒绝", "Rejected") };
+  const sources: Record<string, string> = {
+    ai: text("站点 AI", "Site AI"), gateway: text("第三方网关", "External gateway"),
+    ai_unavailable: text("站点 AI 不可用", "Site AI unavailable"), gateway_unavailable: text("第三方网关不可用", "External gateway unavailable"),
+  };
 
   async function lookup(id: string) {
     setBusy(true); setFailure(""); setNotice(""); setSelected(null);
@@ -56,7 +60,7 @@ export function ModerationQueue() {
       <div className="section-heading"><h4>{selected.id}</h4><span className="status-badge">{labels[selected.status]}</span></div>
       <dl className="moderation-meta">
         <div><dt>{text("审核环节", "Stage")}</dt><dd>{selected.stage}</dd></div>
-        <div><dt>{text("判定来源", "Source")}</dt><dd>{selected.source === "ai" ? "AI" : text("第三方网关", "External gateway")}</dd></div>
+        <div><dt>{text("复核来源", "Review source")}</dt><dd>{sources[selected.source] ?? selected.source}</dd></div>
         <div><dt>{text("账号与空间", "Account and workspace")}</dt><dd>{selected.userId} · {selected.spaceId}</dd></div>
         <div><dt>{text("复核时间", "Reviewed at")}</dt><dd>{selected.reviewedAt ? new Date(selected.reviewedAt).toLocaleString() : "—"}</dd></div>
       </dl>
@@ -75,7 +79,7 @@ export function ModerationQueue() {
     </div>
     {!queue.loading && queue.data?.entries.length === 0 && <p className="page-muted">{text("没有符合条件的审核记录。", "No matching cases.")}</p>}
     {queue.data?.entries.map((entry) => <button type="button" className="report-list-item analysis-history-item" key={entry.id} disabled={busy} onClick={() => void lookup(entry.id)}>
-      <strong>{entry.id}</strong><small>{entry.stage} · {new Date(entry.createdAt).toLocaleString()}</small>
+      <strong>{entry.id}</strong><small>{sources[entry.source] ?? entry.source} · {entry.stage} · {new Date(entry.createdAt).toLocaleString()}</small>
     </button>)}
     {confirmation}
   </section>;
