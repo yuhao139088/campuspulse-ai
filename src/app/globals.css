@@ -1023,6 +1023,19 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   overflow-wrap: anywhere;
 }
 
+.moderation-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+.moderation-stack fieldset.system-form {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .moderation-search {
   display: flex;
   flex-wrap: wrap;

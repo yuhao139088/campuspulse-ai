@@ -43,7 +43,7 @@ export function ModerationSettings({ initial, refresh }: { initial: Settings; re
     finally { setBusy(false); }
   }
 
-  return <><section className="system-config-card">
+  return <div className="moderation-stack"><section className="system-config-card">
     <div className="system-section-heading"><h3>{text("内容审核", "Content moderation")}</h3><p>{text("所选内容会发送给配置的审核服务。可疑内容生成编号，由管理员判定。", "Enabled scopes are shared with the configured service. Flagged content receives a case number for manual review.")}</p></div>
     <Notice error={failure}/>
     <form onSubmit={(event) => { event.preventDefault(); void apply(); }}>
@@ -59,5 +59,5 @@ export function ModerationSettings({ initial, refresh }: { initial: Settings; re
       <div className="system-config-actions"><button className="send-button" disabled={busy}>{text("保存配置", "Save configuration")}</button><button type="button" className="language-button" disabled={busy || settings.provider !== initial.provider || (initial.provider === "gateway" && (!initial.endpoint || settings.endpoint !== initial.endpoint || Boolean(token)))} onClick={() => void apply(true)}>{text("测试审核连接", "Test moderation connection")}</button></div>
     </form>
     {notice && <div className="notice-card" role="status">{notice}</div>}
-  </section><ModerationQueue/></>;
+  </section><ModerationQueue/></div>;
 }
