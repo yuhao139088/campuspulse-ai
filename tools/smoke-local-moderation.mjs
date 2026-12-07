@@ -20,6 +20,9 @@ const socket = new PGLiteSocketServer({ db, port: 0, host: "127.0.0.1", maxConne
 let app;
 let output = "";
 let classifierRequests = 0;
+let holdImageUpload = false;
+let holdImageText = false;
+let holdCorrection = false;
 const objects = new Map();
 const provider = createServer(async (request, response) => {
   const chunks = [];
@@ -43,7 +46,7 @@ const provider = createServer(async (request, response) => {
   if (moderation) classifierRequests++;
   if (moderation && content === offlinePrompt) { response.writeHead(503).end(); return; }
   const result = moderation
-    ? { decision: typeof content === "string" && content.includes("FIXTURE_FOR_MANUAL_REVIEW") ? "review" : "allow" }
+    ? { decision: (Array.isArray(content) && holdImageUpload) || (typeof content === "string" && (content.includes("FIXTURE_FOR_MANUAL_REVIEW") || (holdImageText && content.includes("社团签到 27")) || (holdCorrection && content === "27\n13"))) ? "review" : "allow" }
     : { text: "社团签到 27", fields: { table: [{ attendance: "21" }, { attendance: "3" }] } };
   response.writeHead(200, { "Content-Type": "application/json" });
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) } }] }));
@@ -237,14 +240,45 @@ try {
   }
 
   const image = await readFile("data/test-materials/07-ocr-workshop.png");
-  const form = new FormData();
-  form.set("file", new File([image], "fixture.png", { type: "image/png" }));
-  const imported = await checked(await fetch(appUrl + "/api/import", {
-    method: "POST", headers: { Cookie: "next-auth.session-token=" + await token(userId) }, body: form,
-  }), 201).json();
+  async function uploadImage() {
+    const form = new FormData();
+    form.set("file", new File([image], "审核样张.png", { type: "image/png" }));
+    return fetch(appUrl + "/api/import", { method: "POST", headers: { Cookie: "next-auth.session-token=" + await token(userId) }, body: form });
+  }
+  async function checkImageCase(held, stage) {
+    const id = (await checked(held, 409).json()).error.match(/CP-[0-9A-F]{18}/)?.[0];
+    assert.ok(id);
+    const route = "/api/platform/moderation?id=" + id;
+    const { entry } = await checked(await call(adminId, route), 200).json();
+    assert.equal(entry.stage, stage);
+    assert.equal(entry.submitterName, "审核测试成员");
+    assert.deepEqual(entry.attachment, { name: "审核样张.png", available: true });
+    assert.deepEqual(entry.content.type, stage === "image_upload" ? "image" : "text");
+    assert.ok(!entry.content.imageBase64);
+    await checked(await call(userId, route + "&file=download"), 403);
+    await checked(await fetch(appUrl + route + "&file=preview"), 401);
+    const preview = checked(await call(adminId, route + "&file=preview"), 200);
+    assert.equal(preview.headers.get("content-type"), "image/png");
+    assert.match(preview.headers.get("content-disposition"), /^inline;/);
+    assert.deepEqual(Buffer.from(await preview.arrayBuffer()), image);
+    const download = checked(await call(adminId, route + "&file=download"), 200);
+    assert.match(download.headers.get("content-disposition"), /^attachment; filename\*=/);
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()), image);
+    if (entry.content.type === "text") assert.equal(await checked(await call(adminId, route + "&file=text"), 200).text(), entry.content.text);
+    await checked(await call(adminId, "/api/platform/moderation", { id, status: "APPROVED" }, "PATCH"), 200);
+  }
+  await checked(await call(adminId, "/api/platform/config", { section: "moderation", value: { ...settings, imageFile: true, imageText: true } }, "PUT"), 200);
+  holdImageUpload = true;
+  await checkImageCase(await uploadImage(), "image_upload");
+  holdImageText = true;
+  await checkImageCase(await uploadImage(), "image_extraction");
+  const imported = await checked(await uploadImage(), 201).json();
   assert.equal(imported.dataset.status, "PROCESSING");
   const photoUrl = "/api/datasets/" + imported.dataset.id;
-  await checked(await call(userId, photoUrl, { edits: [{ row: 0, field: "attendance", value: "27" }], removed: [1], added: [{ attendance: "13" }] }, "PATCH"), 200);
+  const correction = { edits: [{ row: 0, field: "attendance", value: "27" }], removed: [1], added: [{ attendance: "13" }] };
+  holdCorrection = true;
+  await checkImageCase(await call(userId, photoUrl, correction, "PATCH"), "image_correction");
+  await checked(await call(userId, photoUrl, correction, "PATCH"), 200);
   const corrected = await checked(await call(userId, photoUrl + "?page=1"), 200).json();
   assert.equal(corrected.dataset.status, "READY");
   assert.deepEqual(corrected.dataset.evidence[0].content.rows, [{ attendance: "27" }, { attendance: "13" }]);

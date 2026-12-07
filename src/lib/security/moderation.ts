@@ -27,10 +27,16 @@ const defaults: z.infer<typeof moderationSchema> = {
 export const moderationSettings = () => systemValue("moderation", defaults);
 export type ModerationScope = "aiText" | "savedText" | "imageText" | "imageFile";
 type ReviewActor = { userId: string; spaceId: string };
-type ReviewContent = string | { mimeType: string; bytes: Buffer };
+type ReviewImage = { mimeType: string; bytes: Buffer; name?: string };
+type ReviewContent = string | ReviewImage;
 const gatewayUnavailable = "Content review is temporarily unavailable / 内容审核暂不可用，请稍后重试";
 type ReviewPayload = { type: "text"; text: string; part?: number; parts?: number } | { type: "image"; mimeType: string; imageBase64: string };
 type ReviewResume = { key: string; data: unknown };
+type ReviewEvidence = ReviewImage | { datasetId: string; name: string };
+
+function storedImage({ mimeType, bytes, name }: ReviewImage) {
+  return { type: "image", mimeType, imageBase64: bytes.toString("base64"), name };
+}
 
 function abortable<T>(work: Promise<T>, signal: AbortSignal) {
   return new Promise<T>((resolve, reject) => {
@@ -86,14 +92,15 @@ export async function testModeration() {
   catch { throw new ApiError(503, gatewayUnavailable); }
 }
 
-export async function reviewContent(actor: ReviewActor, scope: ModerationScope, stage: string, content: ReviewContent, signal?: AbortSignal, resume?: ReviewResume) {
+export async function reviewContent(actor: ReviewActor, scope: ModerationScope, stage: string, content: ReviewContent, signal?: AbortSignal, resume?: ReviewResume, evidence?: ReviewEvidence) {
   signal?.throwIfAborted();
   const settings = await moderationSettings();
   if (!settings.enabled || !settings[scope] || content === "") return;
   if (typeof content !== "string" && content.bytes.length > 5 * 1024 * 1024) throw new ApiError(413, "Image review supports images up to 5 MB / 已启用原图审核，图片不得超过 5 MB");
   const parts = typeof content === "string" ? content.match(/[\s\S]{1,12000}/gu) ?? [] : [content];
   if (parts.length > 24) throw new ApiError(413, "Content exceeds the review limit / 内容过长，超出审核上限");
-  const fingerprint = codeHash("moderation-content:" + JSON.stringify([resume?.key, typeof content === "string" ? content : content.bytes.toString("base64")]));
+  const contextKey = evidence && "datasetId" in evidence ? evidence.datasetId : resume?.key;
+  const fingerprint = codeHash("moderation-content:" + JSON.stringify([contextKey, typeof content === "string" ? content : content.bytes.toString("base64")]));
   const owner = { ...actor, stage, fingerprint };
   const existing = await prisma.moderationCase.findUnique({ where: { spaceId_userId_stage_fingerprint: owner }, select: caseSelect });
   if (existing) { holdDecision(existing); return; }
@@ -118,7 +125,8 @@ export async function reviewContent(actor: ReviewActor, scope: ModerationScope, 
   }
   if (!flagged) return;
   signal?.throwIfAborted();
-  const stored: ReviewPayload = typeof content === "string" ? { type: "text", text: content } : { type: "image", mimeType: content.mimeType, imageBase64: content.bytes.toString("base64") };
+  const attachment = evidence && ("datasetId" in evidence ? { type: "dataset", ...evidence } : storedImage(evidence));
+  const stored = typeof content === "string" ? { type: "text", text: content, attachment } : storedImage(content);
   const entry = await prisma.moderationCase.upsert({
     where: { spaceId_userId_stage_fingerprint: owner }, update: {},
     create: {

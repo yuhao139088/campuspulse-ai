@@ -51,7 +51,8 @@ export async function ingestFile(file: File, locale: string = "zh", actor?: { us
   if (!limits.imagesEnabled) throw new ApiError(403, "Image imports are disabled by the system administrator");
   const contentType = extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : "image/jpeg";
   if (rasterImageType(bytes) !== contentType) throw new ApiError(415, "Image format does not match the file / 图片内容与扩展名不一致");
-  if (actor) await reviewContent(actor, "imageFile", "image_upload", { bytes, mimeType: contentType }, signal);
+  const image = { bytes, mimeType: contentType, name: file.name.slice(0, 120) };
+  if (actor) await reviewContent(actor, "imageFile", "image_upload", image, signal);
   const replayKey = JSON.stringify([locale, contentType, createHash("sha256").update(bytes).digest("hex")]);
   type Extraction = { text?: string; fields?: Record<string, unknown>; confidence?: number };
   const replay = actor ? await approvedModerationReplay<{ extracted: Extraction; method: string; model: string }>(actor, "image_extraction", replayKey, "imageText") : null;
@@ -92,7 +93,7 @@ export async function ingestFile(file: File, locale: string = "zh", actor?: { us
   const config = replay ? undefined : await aiConfig();
   const model = replay?.model ?? (method === "vision-model" ? config?.visionModel : config?.model) ?? "";
   if (actor) await reviewContent(actor, "imageText", "image_extraction", JSON.stringify({ text: extracted.text, fields: extracted.fields }), signal,
-    { key: replayKey, data: { extracted, method, model } });
+    { key: replayKey, data: { extracted, method, model } }, image);
   const profile = inspectDataset(rows);
   const dictionary = columns.map((field) => ({ field, meaning: field, type: profile.numericColumns.includes(field) ? "number" : "text" }));
   return { sourceType: "IMAGE" as const, rows, columns, profile, dictionary, summary: extracted.text ?? "", duplicates: 0, mode: "live", ocr: { ...extracted, method, model }, bytes, contentType };

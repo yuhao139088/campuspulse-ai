@@ -55,9 +55,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const limits = added.length ? await uploadConfig() : null;
     const reviewCopy = [...edits.map((item) => item.value), ...added.flatMap((row) => Object.values(row))].join("\n");
     if (reviewCopy.trim()) {
-      const pending = await prisma.dataset.findFirst({ where: { id, spaceId: space.id, sourceType: "IMAGE", status: "PROCESSING" }, select: { id: true } });
+      const pending = await prisma.dataset.findFirst({ where: { id, spaceId: space.id, sourceType: "IMAGE", status: "PROCESSING" }, select: { id: true, name: true } });
       if (!pending) throw new ApiError(404, "Pending image dataset not found / 未找到待校对图片");
-      await reviewContent({ userId: user.id, spaceId: space.id }, "imageText", "image_correction", reviewCopy, request.signal);
+      await reviewContent({ userId: user.id, spaceId: space.id }, "imageText", "image_correction", reviewCopy, request.signal, undefined, { datasetId: pending.id, name: pending.name });
     }
     const result = await prisma.$transaction(async (transaction) => {
       const dataset = await transaction.dataset.findFirst({ where: { id, spaceId: space.id, sourceType: "IMAGE" }, include: { evidence: { where: { kind: "OCR" } } } });
