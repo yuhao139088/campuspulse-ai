@@ -2,228 +2,121 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
+import os
+import re
+import subprocess
 import zipfile
 from datetime import date
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY = "https://github.com/yuhao139088/campuspulse-ai"
 ROOT_FILES = {
-    ".env.example",
-    ".gitattributes",
-    ".gitignore",
-    "Dockerfile",
-    "docker-compose.yml",
-    "eslint.config.mjs",
-    "next-env.d.ts",
-    "next.config.ts",
-    "package-lock.json",
-    "package.json",
-    "playwright.config.ts",
-    "playwright.production.config.ts",
-    "prisma.config.ts",
-    "tsconfig.json",
-    "vitest.config.mts",
+    ".dockerignore", ".env.example", ".gitattributes", ".gitignore", "Dockerfile",
+    "docker-compose.yml", "eslint.config.mjs", "next-env.d.ts", "next.config.ts",
+    "package-lock.json", "package.json", "playwright.config.ts",
+    "playwright.production.config.ts", "prisma.config.ts", "tsconfig.json",
+    "vitest.config.mts", "tools/smoke-local-moderation.mjs",
 }
-ALLOWED_TREES = {
-    "data/test-materials": {".csv", ".jpg", ".png", ".txt", ".xlsx"},
-    "public": {".ico", ".jpg", ".png", ".svg", ".webp"},
+REQUIRED = {".env.example", "package-lock.json", "package.json", "prisma/schema.prisma", "src/app/page.tsx"}
+MATERIALS = {
+    "CampusPulse-AI-作品介绍.pdf": "比赛材料/作品介绍.pdf",
+    "CampusPulse-AI-技术说明.pdf": "比赛材料/技术说明.pdf",
+}
+EXTENSIONS = {
     "src": {".css", ".json", ".svg", ".ts", ".tsx"},
     "tests": {".json", ".ts", ".tsx"},
+    "public": {".ico", ".jpg", ".png", ".svg", ".webp"},
+    "data": {".csv", ".jpg", ".png", ".txt", ".xlsx"},
+    "prisma": {".prisma", ".sql", ".toml"},
 }
-REQUIRED_FILES = {
-    ".env.example",
-    "docs/作品介绍.md",
-    "docs/assets/production-homepage-hero.png",
-    "docs/assets/production-dataset-detail.png",
-    "docs/assets/production-login.png",
-    "比赛材料/作品介绍.pdf",
-    "比赛材料/技术说明.pdf",
-    "比赛材料/演示视频.mp4",
-}
-PACKAGE_README = """# CampusPulse AI
-
-面向高校社团与校园组织的双语运营数据工作台，覆盖资料导入、数据质量检查、AI 辅助分析、图表、报告与团队跟进。
-
-## 快速开始
-
-需要 Node.js 22+、PostgreSQL 和 S3 兼容对象存储。复制 `.env.example` 为 `.env`，填写本地服务配置后运行：
-
-```sh
-npm ci
-npm run db:generate
-npx prisma migrate deploy
-npm run dev
-```
-
-访问 `http://localhost:3000`。模型、邮箱、短信与验证码服务属于可选集成，按需在本地环境配置；不要提交任何真实凭据。
-
-## 比赛材料
-
-- 作品介绍：`比赛材料/作品介绍.pdf`
-- 技术说明：`比赛材料/技术说明.pdf`
-- 演示视频：`比赛材料/演示视频.mp4`
-- 可编辑介绍稿：`docs/作品介绍.md`
-
-## 验证
-
-```sh
-npm run typecheck
-npm run lint
-npm test
-npm run test:e2e
-npm run build
-```
-
-测试素材位于 `data/test-materials/`。自动化测试结果不代表真实校园试点或模型效果认证。
-"""
 
 
-def package_readme() -> str:
-    import json
-    import os
+def git(*args: str) -> bytes:
+    return subprocess.check_output(["git", "-C", str(ROOT), *args])
 
+
+def include(name: str) -> bool:
+    path = Path(name)
+    if name in ROOT_FILES:
+        return True
+    if any(part.startswith(".") or part in {"node_modules", "log-viewer", "workbuddy2api", "trae2api"} for part in path.parts):
+        return False
+    if path.name in {"server-log.ts", "server-log-policy.ts", "logs.html"}:
+        return False
+    return path.suffix.lower() in EXTENSIONS.get(path.parts[0], set())
+
+
+def readme(revision: str) -> str:
+    public = (ROOT / "README.md").read_text(encoding="utf-8")
+    intro, rest = public.split("## 文档", 1)
+    team = rest.split("## 团队", 1)[1]
+    intro = re.sub(r"测试素材和手动验收步骤见 .*?。", "可导入的合成测试素材位于 `data/test-materials/`。", intro, count=1)
+    intro = intro.replace(
+        "登录凭据通过评审专属受控渠道提供，不在公开仓库、视频或公开文档中发布。",
+        "密码见本包《作品介绍》封面。",
+    )
     credential_file = os.environ.get("CAMPUSPULSE_REVIEW_CREDENTIAL_FILE")
-    if not credential_file:
-        return PACKAGE_README
-    credentials = json.loads(Path(credential_file).read_text(encoding="utf-8"))
-    email = str(credentials.get("email", "")).strip()
-    password = str(credentials.get("password", ""))
-    if email != "judge@campuspulse.ai" or len(password) < 20:
-        raise SystemExit("Reviewer credential file is invalid")
-    return PACKAGE_README + (
-        "\n## 评审账号\n\n"
-        f"- 登录账号：`{email}`\n"
-        f"- 登录密码：`{password}`\n"
-        "- 权限：系统管理员\n"
-    )
+    if credential_file:
+        credentials = json.loads(Path(credential_file).read_text(encoding="utf-8"))
+        password = credentials.get("password", "")
+        if credentials.get("email") != "judge@campuspulse.ai" or not isinstance(password, str) or len(password) < 20 or not password.isprintable():
+            raise SystemExit("Reviewer credential file is invalid.")
+        intro = intro.replace("密码见本包《作品介绍》封面。", "仅用于评审体验。")
+        delimiter = "`" * (max((len(match) for match in re.findall(r"`+", password)), default=0) + 1)
+        intro = intro.replace("仅用于评审体验。", f"仅用于评审体验。\n\n评审登录密码 {delimiter} {password} {delimiter}", 1)
+    return intro + f"""## 国赛评审材料
 
+- 作品介绍与体验账号见 `比赛材料/作品介绍.pdf`。
+- 系统架构、AI 技术、测试与部署见 `比赛材料/技术说明.pdf`。
+- 主站业务源码基线为 [`{revision[:7]}`]({REPOSITORY}/commit/{revision})，完整开发历史见 [GitHub 仓库]({REPOSITORY}/commits/master)。
+- 国赛演示视频通过赛事页面独立提交。
 
-def include_file(path: Path, destination: Path) -> bool:
-    if path.is_symlink():
-        return False
-    resolved = path.resolve()
-    if ROOT not in resolved.parents:
-        return False
-    relative = path.relative_to(ROOT).as_posix()
-    if resolved == destination.resolve():
-        return False
-    if relative in ROOT_FILES:
-        return True
-    if relative in {
-        "docs/作品介绍.md",
-        "docs/assets/production-dataset-detail.png",
-        "docs/assets/production-homepage-hero.png",
-        "docs/assets/production-login.png",
-        "output/pdf/CampusPulse-AI-作品介绍.pdf",
-        "output/pdf/CampusPulse-AI-技术说明.pdf",
-        "output/video/CampusPulse-AI-演示视频-比赛版1080p.mp4",
-        "tools/package-contest.py",
-    }:
-        return True
-    if relative == "prisma/schema.prisma":
-        return True
-    if relative.startswith("prisma/migrations/") and path.suffix.lower() == ".sql":
-        return True
-    for tree, extensions in ALLOWED_TREES.items():
-        if relative.startswith(f"{tree}/") and path.suffix.lower() in extensions:
-            return True
-    return False
-
-
-def selected_files(destination: Path) -> list[Path]:
-    candidates = [ROOT / name for name in ROOT_FILES]
-    candidates.extend(
-        ROOT / name
-        for name in {
-            "docs/作品介绍.md",
-            "docs/assets/production-dataset-detail.png",
-            "docs/assets/production-homepage-hero.png",
-            "docs/assets/production-login.png",
-            "output/pdf/CampusPulse-AI-作品介绍.pdf",
-            "output/pdf/CampusPulse-AI-技术说明.pdf",
-            "output/video/CampusPulse-AI-演示视频-比赛版1080p.mp4",
-            "prisma/schema.prisma",
-            "tools/package-contest.py",
-        }
-    )
-    for tree in ALLOWED_TREES:
-        base = ROOT / tree
-        if base.exists():
-            candidates.extend(path for path in base.rglob("*") if path.is_file())
-    migrations = ROOT / "prisma" / "migrations"
-    if migrations.exists():
-        candidates.extend(path for path in migrations.rglob("*.sql") if path.is_file())
-    return sorted({path for path in candidates if path.is_file() and include_file(path, destination)})
+## 团队{team}"""
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Package the CampusPulse AI contest source and requested materials.")
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=ROOT.parent / f"CampusPulse-AI-比赛提交包-{date.today():%Y%m%d}.zip",
-        help="Output ZIP path (defaults to the parent directory).",
-    )
-    parser.add_argument("--replace", action="store_true", help="Replace the exact output archive if it already exists.")
+    parser = argparse.ArgumentParser(description="Package CampusPulse AI national contest source and the two submission PDFs.")
+    parser.add_argument("--output", type=Path, default=ROOT.parent / f"CampusPulse-AI-国赛提交包-{date.today():%Y%m%d}.zip")
+    parser.add_argument("--pdf-dir", type=Path, required=True)
+    parser.add_argument("--revision", default="HEAD")
     args = parser.parse_args()
-    destination = args.output.expanduser().resolve()
+    destination = args.output.resolve()
     if destination == ROOT or ROOT in destination.parents:
-        raise SystemExit("The package must be written outside the source repository.")
-    if destination.exists() and not args.replace:
-        raise SystemExit(f"Refusing to overwrite existing package: {destination}")
+        raise SystemExit("The package must be written outside the repository.")
     if destination.exists():
-        destination.unlink()
+        raise SystemExit(f"Output already exists: {destination}")
 
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    entries: list[tuple[Path, str]] = []
-    for path in selected_files(destination):
-        relative = path.relative_to(ROOT).as_posix()
-        if relative == "README.md":
-            continue
-        if relative.startswith("output/"):
-            relative = {
-                "output/pdf/CampusPulse-AI-作品介绍.pdf": "比赛材料/作品介绍.pdf",
-                "output/pdf/CampusPulse-AI-技术说明.pdf": "比赛材料/技术说明.pdf",
-                "output/video/CampusPulse-AI-演示视频-比赛版1080p.mp4": "比赛材料/演示视频.mp4",
-            }[relative]
-        entries.append((path, f"CampusPulse-AI/{relative}"))
-
-    present = {name.removeprefix("CampusPulse-AI/") for _, name in entries}
-    missing = REQUIRED_FILES - present
+    revision = git("rev-parse", "--verify", args.revision + "^{commit}").decode().strip()
+    source_names = [
+        name for name in git("ls-tree", "-r", "--name-only", "-z", revision).decode("utf-8").split("\0")
+        if name and include(name)
+    ]
+    missing = REQUIRED - set(source_names)
     if missing:
-        raise SystemExit("Required package files are missing: " + ", ".join(sorted(missing)))
+        raise SystemExit(f"Missing source files: {', '.join(sorted(missing))}")
+    for pdf in MATERIALS:
+        if not (args.pdf_dir / pdf).is_file():
+            raise SystemExit(f"Missing required PDF: {pdf}")
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        archive.writestr("CampusPulse-AI/README.md", package_readme())
-        for source, archive_name in sorted(entries, key=lambda item: item[1]):
-            method = zipfile.ZIP_STORED if source.suffix.lower() in {".mp4", ".pdf", ".png", ".jpg", ".xlsx"} else zipfile.ZIP_DEFLATED
-            archive.write(source, archive_name, compress_type=method)
+    temporary = destination.with_suffix(".tmp")
+    with zipfile.ZipFile(temporary, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        archive.writestr("CampusPulse-AI/README.md", readme(revision))
+        for name in source_names:
+            archive.writestr("CampusPulse-AI/" + name, git("show", f"{revision}:{name}"))
+        for pdf, name in MATERIALS.items():
+            archive.write(args.pdf_dir / pdf, "CampusPulse-AI/" + name)
 
-    with zipfile.ZipFile(destination) as archive:
-        names = set(archive.namelist())
-        unsafe = [
-            name
-            for name in names
-            if (Path(name).name.startswith(".env") and Path(name).name != ".env.example")
-            or Path(name).name == "AGENTS.md"
-        ]
-        missing_after_write = {f"CampusPulse-AI/{name}" for name in REQUIRED_FILES} - names
-        expected_names = {"CampusPulse-AI/README.md"} | {name for _, name in entries}
-        unexpected = names - expected_names
-        if unsafe or missing_after_write or unexpected:
-            destination.unlink(missing_ok=True)
-            raise SystemExit(
-                f"Package validation failed: unsafe={len(unsafe)}, "
-                f"missing={len(missing_after_write)}, unexpected={len(unexpected)}"
-            )
-
-    digest = hashlib.sha256(destination.read_bytes()).hexdigest()
-    print(f"Package: {destination}")
-    print(f"Files: {len(entries)}")
-    print(f"Size: {destination.stat().st_size} bytes")
-    print(f"SHA-256: {digest}")
+    with zipfile.ZipFile(temporary) as archive:
+        expected = {"CampusPulse-AI/" + name for name in [*source_names, "README.md", *MATERIALS.values()]}
+        if sorted(archive.namelist()) != sorted(expected) or archive.testzip():
+            raise SystemExit("Package validation failed.")
+    temporary.rename(destination)
+    with destination.open("rb") as archive:
+        digest = hashlib.file_digest(archive, "sha256").hexdigest()
+    print(f"Package: {destination}\nRevision: {revision}\nFiles: {len(expected)}\nSize: {destination.stat().st_size} bytes\nSHA-256: {digest}")
 
 
 if __name__ == "__main__":
