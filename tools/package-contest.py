@@ -49,7 +49,7 @@ def include(name: str) -> bool:
 
 
 def readme(revision: str) -> str:
-    public = (ROOT / "README.md").read_text(encoding="utf-8")
+    public = git("show", f"{revision}:README.md").decode("utf-8")
     intro, rest = public.split("## 文档", 1)
     team = rest.split("## 团队", 1)[1]
     intro = re.sub(r"测试素材和手动验收步骤见 .*?。", "可导入的合成测试素材位于 `data/test-materials/`。", intro, count=1)

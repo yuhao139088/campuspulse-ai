@@ -16,14 +16,16 @@ export async function POST(request: Request) {
     if (user.demo) return NextResponse.json({ mode: "demo", ...runDemoAgent(data.prompt, data.locale) });
     const actor = { userId: user.id, spaceId: space.id };
     async function save(signal: AbortSignal, onStage?: (stage: AnalysisStage) => void) {
+      onStage?.("reviewing_input");
       await reviewContent(actor, "aiText", "analysis_input", data.prompt, signal);
-      const key = JSON.stringify([data.datasetId, data.prompt, data.locale, data.purpose]);
+      const key = JSON.stringify(["verified-figures", data.datasetId, data.prompt, data.locale, data.purpose]);
       const replay = data.datasetId ? await approvedModerationReplay<Awaited<ReturnType<typeof runAgent>>>(actor, "analysis_output", key) : null;
       if (replay) {
         const dataset = await prisma.dataset.findFirst({ where: { id: replay.datasetId, spaceId: space.id }, select: { id: true } });
         if (!dataset) throw new ApiError(404, "Dataset not found / 未找到数据集");
       }
       const result = replay ?? await runAgent(space.id, data.prompt, data.locale, data.datasetId, data.purpose, onStage, signal);
+      onStage?.("reviewing_output");
       await reviewContent(actor, "aiText", "analysis_output",
         [result.answer, ...(result.actionPlan ?? []), ...(result.chartRecommendations ?? []).flatMap(({ title, reason }) => [title, reason])].join("\n"), signal,
         data.datasetId ? { key, data: result } : undefined);

@@ -38,7 +38,7 @@ export function ModerationQueue() {
   const stages: Record<string, string> = {
     analysis_input: text("分析问题", "Analysis question"), analysis_output: text("分析结果", "Analysis result"),
     report_input: text("报告生成要求", "Report request"), report_output: text("生成的报告", "Generated report"), report_edit: text("报告编辑", "Report edit"),
-    task_create: text("行动任务", "Action task"), reference_write: text("空间知识资料", "Workspace reference"),
+    task_create: text("行动任务", "Action task"), task_completion: text("任务完成说明", "Task completion note"), reference_write: text("空间知识资料", "Workspace reference"),
     image_upload: text("上传原图", "Image upload"), image_extraction: text("图片识别结果", "Extracted image text"), image_correction: text("图片数据校对", "Image data correction"),
   };
   const formatDate = (value: string) => new Date(value).toLocaleString(locale === "zh" ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" });

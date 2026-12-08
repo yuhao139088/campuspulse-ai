@@ -7,9 +7,13 @@ export type AnalysisAnomaly = {
 };
 
 export type VerifiedAnomaly = { column: string; rowNumber: number; value: number; zScore: number; threshold: number };
+export type VerifiedFigure = { kind: "aggregate" | "ratio"; fields: string[]; group?: string; values: number[]; rowNumbers: number[]; count: number };
 
 export type AnalysisResult = {
   verifiedAnomalies?: VerifiedAnomaly[];
+  verifiedFigures?: VerifiedFigure[];
+  guarded?: boolean;
+  partial?: boolean;
   period?: PeriodResult;
   knowledge?: { title: string; content: string; source: string; version?: number }[];
   mode?: string;
@@ -51,7 +55,7 @@ function periodResult(value: unknown): PeriodResult | undefined {
     const count = number(entry.rowCount);
     if (!key || count === undefined) return [];
     const rowNumbers = Array.isArray(entry.rowNumbers) ? entry.rowNumbers.filter((row): row is number => typeof row === "number" && Number.isSafeInteger(row) && row > 0) : [];
-    return [{ month: key, rowCount: count, rowNumbers, numericCount: number(entry.numericCount) ?? null, total: number(entry.total) ?? null }];
+    return [{ month: key, rowCount: count, rowNumbers, numericCount: number(entry.numericCount) ?? null, total: number(entry.total) ?? null, rowEvidenceVerified: entry.rowEvidenceVerified === true }];
   }) : [];
   return { column, metric: text(input.metric), firstMonth: month(input.firstMonth), lastMonth: month(input.lastMonth), missingMonths: texts(input.missingMonths).filter((key) => month(key) !== null), excludedRows: number(input.excludedRows) ?? 0, periods };
 }
@@ -92,6 +96,17 @@ export function normalizeAnalysisResult(value: unknown): AnalysisResult {
   }) : [];
 
   return {
+    ...(Array.isArray(input.verifiedFigures) ? { verifiedFigures: input.verifiedFigures.slice(0, 60).flatMap((item): VerifiedFigure[] => {
+      const figure = record(item);
+      const fields = texts(figure.fields);
+      const values = Array.isArray(figure.values) ? figure.values.filter((value): value is number => number(value) !== undefined) : [];
+      const count = number(figure.count);
+      if (count === undefined || (figure.kind !== "aggregate" && figure.kind !== "ratio") || (figure.kind === "aggregate" ? fields.length !== 1 || values.length !== 4 : fields.length !== 2 || values.length !== 3)) return [];
+      const rowNumbers = Array.isArray(figure.rowNumbers) ? figure.rowNumbers.filter((value): value is number => Number.isSafeInteger(value) && value > 0).slice(0, 100) : [];
+      return [{ kind: figure.kind, fields, values, count, rowNumbers, group: text(figure.group) }];
+    }) } : {}),
+    guarded: input.guarded === true,
+    partial: input.partial === true,
     ...(Array.isArray(input.traces) ? { verifiedAnomalies: verifiedAnomaliesFromTraces(input.traces) } : {}),
     ...(input.period ? { period: periodResult(input.period) } : {}),
     ...(Array.isArray(input.knowledge) ? { knowledge: input.knowledge.slice(0, 5).flatMap((value) => {

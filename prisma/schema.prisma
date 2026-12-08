@@ -215,9 +215,14 @@ model ActionTask {
   userId String
   title String
   analysisId String?
+  assigneeId String?
+  dueOn String? @db.VarChar(10)
+  completionNote String? @db.Text
+  completedAt DateTime?
   status String @default("OPEN")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  @@index([spaceId, createdAt])
 }
 
 model WorkspaceReference {
@@ -229,6 +234,7 @@ model WorkspaceReference {
   updatedAt DateTime @updatedAt
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   @@index([spaceId])
+  @@index([spaceId, id])
 }
 
 model ModerationCase {

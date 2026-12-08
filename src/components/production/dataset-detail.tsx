@@ -66,7 +66,7 @@ export default function DatasetDetail({ id }: { id: string }) {
     <Notice error={failure || error} loading={loading}/>
     {dataset && <>
       <div className="detail-hero panel panel-pad">
-        <div><h2 className="page-heading">{dataset.name}</h2><p className="page-muted">{dataset.description}</p></div>
+        <div><h2 className="page-heading">{dataset.name}</h2><p className="page-muted">{dataset.description}</p>{document?.sourceSheet && <p className="page-muted">{text("Excel 工作表", "Excel worksheet")} · {document.sourceSheet}</p>}</div>
         <div className="detail-actions">
           {!awaitingReview && <Link className="send-button" href={`/analysis?dataset=${encodeURIComponent(id)}`}>{text("分析此数据集", "Analyze dataset")}</Link>}
           <a className="language-button" href={`${source}/download`}>{text("下载原文件", "Download original")}</a>
@@ -86,7 +86,7 @@ export default function DatasetDetail({ id }: { id: string }) {
           <h3>{awaitingReview ? text("校对识别结果", "Review extracted data") : text("数据预览", "Data preview")}</h3>
           <button className="language-button" type="button" disabled={loading || busy} onClick={() => void refresh()}><RefreshCw size={15} aria-hidden="true"/>{text("刷新数据", "Refresh data")}</button>
         </div>
-        {awaitingReview && <p className="notice-card">{text("请对照原图和识别文本修正单元格，确认后即可分析。", "Compare the cells with the original image and extracted text, then confirm to enable analysis.")}</p>}
+        {awaitingReview && <p className="notice-card">{document?.ocr?.method?.endsWith("-manual") ? text("已保存识别文本。请先对照原图整理。如需对字段做数值统计，请整理为带列名的表格再导入。", "Extracted text is available for review. To compute statistics by field, organize it into a table with column headers and import that table.") : text("请对照原图和识别文本修正单元格，确认后即可分析。", "Compare the cells with the original image and extracted text, then confirm to enable analysis.")}</p>}
         {awaitingReview && <><button className="language-button" type="button" aria-expanded={showOriginal} onClick={() => setShowOriginal(!showOriginal)}>{showOriginal ? text("收起原图", "Hide original image") : text("查看原图", "Show original image")}</button>
           {showOriginal && <a className="review-original" href={`${source}/download?preview=1`} target="_blank" rel="noreferrer">
             <picture><img src={`${source}/download?preview=1`} alt={text("用于校对的原始图片", "Original image for review")}/></picture>
@@ -97,7 +97,7 @@ export default function DatasetDetail({ id }: { id: string }) {
           <tbody>{visibleRows.map((row, index) => {
             const rowIndex = currentPage * pageSize + index;
             const removedRow = removed.includes(rowIndex);
-            return <tr key={rowIndex} className={removedRow ? "review-removed" : undefined} id={`source-row-${rowIndex + 1}`} aria-current={rowIndex + 1 === targetRow ? "true" : undefined}>
+            return <tr key={rowIndex} className={removedRow ? "review-removed" : undefined} id={`source-row-${rowIndex + 1}`} tabIndex={rowIndex + 1 === targetRow ? -1 : undefined} aria-current={rowIndex + 1 === targetRow ? "true" : undefined}>
               <th scope="row">{rowIndex + 1}</th>{columns.map((field, column) => {
                 const key = `${rowIndex}-${column}`;
                 return <td key={field}>{awaitingReview ? <><input className="auth-input review-cell-input" maxLength={500} aria-label={text(`第 ${rowIndex + 1} 行 ${field}`, `Row ${rowIndex + 1} ${field}`)} value={edits[key]?.value ?? (row[field] == null ? "" : cellText(row[field]))} disabled={busy || removedRow} onChange={(event) => {
@@ -145,5 +145,9 @@ export default function DatasetDetail({ id }: { id: string }) {
 }
 
 function documentScroll(row: number) {
-  window.requestAnimationFrame(() => window.document.getElementById(`source-row-${row}`)?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  window.requestAnimationFrame(() => {
+    const target = window.document.getElementById(`source-row-${row}`);
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    target?.focus({ preventScroll: true });
+  });
 }

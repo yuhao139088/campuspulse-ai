@@ -1147,6 +1147,15 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .moderation-image img { display: block; max-width: 100%; width: auto; height: auto; max-height: 28rem; object-fit: contain; }
 .moderation-material-actions { margin-block-start: 1rem; }
 
+.workspace-task-board { margin-block-start: 1.25rem; }
+.workspace-task { display: grid; gap: .75rem; padding: 1rem 0; border-block-start: 1px solid var(--line); }
+.workspace-task header, .workspace-task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.workspace-task h4, .workspace-task p { margin: 0; overflow-wrap: anywhere; }
+.workspace-task-fields { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+.workspace-task-fields > label { flex: 1 1 12rem; min-width: 0; }
+.workspace-task-fields > label .rounded-select { width: 100%; }
+.workspace-task-note { color: var(--foreground); }
+
 @container workspace (min-width: 58rem) {
   .moderation-workbench:has(.moderation-detail):has(.moderation-cases) { grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); }
   .moderation-detail { grid-row: auto; }

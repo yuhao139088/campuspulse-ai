@@ -1,17 +1,29 @@
 import { normalizeAnalysisResult } from "./analysis-result";
 
-export function evidenceReport(title: string, locale: "zh" | "en", analysis: { id: string; prompt: string; answer: string; result: unknown; dataset: { id: string; name: string } }) {
+export function evidenceReport(title: string, locale: "zh" | "en", analysis: { id?: string; prompt: string; answer: string; result: unknown; dataset: { id: string; name: string } }) {
   const labels = locale === "zh"
     ? { question: "复盘问题", answer: "分析结果", source: "核验来源", record: "已保存分析", dataset: "原始数据集", actions: "后续行动", statistics: "已核验统计", month: "月份", field: "指标", total: "合计", rows: "数据行", unavailable: "无有效数值", references: "检索到的参考资料" }
     : { question: "Review question", answer: "Analysis result", source: "Evidence", record: "Saved analysis", dataset: "Source dataset", actions: "Next actions", statistics: "Verified statistics", month: "Month", field: "Metric", total: "Total", rows: "Data row", unavailable: "No valid values", references: "Retrieved references" };
   const result = normalizeAnalysisResult(analysis.result);
   const plain = (value: string) => value.replace(/\s+/g, " ").replace(/[\\`*_{}\[\]<>#|~]/g, "\\$&");
   const datasetUrl = `/datasets/${encodeURIComponent(analysis.dataset.id)}`;
-  const analysisUrl = `/analysis?analysis=${encodeURIComponent(analysis.id)}`;
+  const recordLink = analysis.id ? [`- [${labels.record}](/analysis?analysis=${encodeURIComponent(analysis.id)})`] : [];
   const period = result.period;
+  const rowLinks = (rows: number[]) => rows.slice(0, 10).map((row) => `[${row}](${datasetUrl}?row=${row}#data-preview)`).join(", ") || "—";
   const figures = period?.periods.length ? [
     `## ${labels.statistics}`, "", `| ${labels.month} | ${labels.field} | ${labels.total} | ${labels.rows} |`, "| --- | --- | ---: | --- |",
-    ...period.periods.map((item) => `| ${item.month} | ${plain(period.metric ?? "—")} | ${item.total ?? labels.unavailable} | ${item.rowNumbers.slice(0, 10).map((row) => `[${row}](${datasetUrl}?row=${row}#data-preview)`).join(", ") || "—"}${item.rowCount > Math.min(item.rowNumbers.length, 10) ? ` (${item.rowCount})` : ""} |`), "",
+    ...period.periods.map((item) => `| ${item.month} | ${plain(period.metric ?? labels.rows)} | ${period.metric ? item.total ?? labels.unavailable : item.rowCount} | ${rowLinks(item.rowNumbers)} (${period.metric && item.rowEvidenceVerified ? `${item.numericCount ?? 0}/${item.rowCount}` : item.rowCount}) |`), "",
+  ] : [];
+  const calculations = result.verifiedFigures?.length ? [
+    locale === "zh" ? "## 工具计算与来源行" : "## Tool calculations and source rows", "",
+    ...(result.verifiedFigures.some((figure) => figure.kind === "ratio") ? [locale === "zh" ? "比率使用舍入前的合计值计算，分子和分母最多显示两位小数。" : "Ratios use totals before rounding. Numerators and denominators display up to two decimal places.", ""] : []),
+    ...result.verifiedFigures.map((figure) => {
+      const [value, second, third, fourth] = figure.values;
+      const display = figure.kind === "aggregate"
+        ? (locale === "zh" ? `合计 ${value}，平均 ${second}，范围 ${third}–${fourth}` : `Total ${value}, average ${second}, range ${third}–${fourth}`)
+        : (locale === "zh" ? `比率 ${value}%，分子 ${second}，分母 ${third}` : `Ratio ${value}%, numerator ${second}, denominator ${third}`);
+      return `- ${plain(figure.fields.join(" / "))}${figure.group ? ` · ${plain(figure.group)}` : ""} · ${display} · ${labels.rows} ${rowLinks(figure.rowNumbers)} (${figure.count})`;
+    }), "",
   ] : [];
   const anomalies = result.verifiedAnomalies?.length ? [
     locale === "zh" ? "## 统计异常候选" : "## Statistical outlier candidates", "",
@@ -20,7 +32,9 @@ export function evidenceReport(title: string, locale: "zh" | "en", analysis: { i
   ] : [];
   return [
     `# ${plain(title)}`, "", `## ${labels.question}`, "", plain(analysis.prompt), "", `## ${labels.answer}`, "", result.answer || analysis.answer, "",
-    ...figures, ...anomalies, `## ${labels.source}`, "", `- [${labels.record}](${analysisUrl})`, `- [${labels.dataset}](${datasetUrl}) · ${plain(analysis.dataset.name)}`, "",
+    ...(!result.guarded && result.mode === "live" ? [locale === "zh" ? "历史分析正文中的数值需重新核验。" : "Verify figures in this historical summary by rerunning the analysis.", ""] : []),
+    ...(result.partial ? [locale === "zh" ? "模型未完成说明，报告保留已完成的服务端计算与证据。" : "The model did not finish. This report includes completed server calculations and their evidence.", ""] : []),
+    ...figures, ...calculations, ...anomalies, `## ${labels.source}`, "", ...recordLink, `- [${labels.dataset}](${datasetUrl}) · ${plain(analysis.dataset.name)}`, "",
     ...(result.knowledge?.length ? [`## ${labels.references}`, "", ...result.knowledge.map((reference) => `- ${plain(reference.title)}${reference.version ? ` · v${reference.version}` : ""}`), ""] : []),
     ...(result.actionPlan.length ? [`## ${labels.actions}`, "", ...result.actionPlan.map((action) => `- ${plain(action)}`), ""] : []),
   ].join("\n");

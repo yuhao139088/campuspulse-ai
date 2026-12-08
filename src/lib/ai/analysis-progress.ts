@@ -1,4 +1,4 @@
-export type AnalysisStage = "loading" | "statistics" | "retrieval" | "model" | "tools" | "saving";
+export type AnalysisStage = "reviewing_input" | "loading" | "statistics" | "retrieval" | "model" | "tools" | "reviewing_output" | "saving";
 
 export type AnalysisUpdate<T> = { stage: AnalysisStage } | { result: T } | { error: string };
 

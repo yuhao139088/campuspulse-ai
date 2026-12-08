@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/workspace-shell";
-import { Notice, request, useResource, useText } from "./shared";
+import { Notice, useResource, useText } from "./shared";
+import { ActionTasks } from "./action-tasks";
 
 type DashboardData = {
   user: { name: string };
@@ -10,7 +10,6 @@ type DashboardData = {
   datasets: { id: string; name: string; rowCount: number; status: string }[];
   analyses: { id: string; prompt: string }[];
   reports: { id: string; title: string }[];
-  tasks: { id: string; title: string; status: string; analysisId?: string | null }[];
   logs: { id: string; action: string; createdAt: string }[];
   counts?: { datasets: number; analyses: number; reports: number };
   health: number | null;
@@ -18,19 +17,10 @@ type DashboardData = {
 
 export default function ProductionDashboard() {
   const { text, locale } = useText();
-  const { data, error, loading, refresh } = useResource<DashboardData>("/api/dashboard");
-  const [failure, setFailure] = useState("");
-  const [pending, setPending] = useState("");
+  const { data, error, loading } = useResource<DashboardData>("/api/dashboard");
   const hour = new Date().getHours();
   const greeting = text(hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好", hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening");
 
-  async function updateTask(id: string, done: boolean) {
-    setFailure("");
-    setPending(id);
-    try { await request("/api/tasks", "PATCH", { id, status: done ? "DONE" : "OPEN" }); await refresh(); }
-    catch (problem) { setFailure(problem instanceof Error ? problem.message : "Unable to update task"); }
-    finally { setPending(""); }
-  }
 
   const counts = data?.counts;
   const metrics = [
@@ -40,7 +30,7 @@ export default function ProductionDashboard() {
     [text("平均数据质量", "Average data quality"), data?.health == null ? undefined : `${data.health}%`],
   ];
   return <WorkspaceShell production active="/dashboard" title="" subtitle="">
-    <Notice error={failure || error} loading={loading}/>
+    <Notice error={error} loading={loading}/>
     <div className="page-toolbar"><div>
       <div className="section-eyebrow">{data?.space.name}</div>
       <h2 className="page-heading">{greeting}{data?.user.name ? `${text("，", ", ")}${data.user.name}` : ""}</h2>
@@ -57,13 +47,7 @@ export default function ProductionDashboard() {
         {data?.reports.map((item) => <Link className="report-list-item" key={item.id} href={`/reports?report=${encodeURIComponent(item.id)}`}>{item.title}</Link>)}
       </section>
     </div>
-    <section className="panel panel-pad" style={{ marginTop: 20 }}><h3>{text("行动任务", "Action tasks")}</h3>
-      {data?.tasks.map((task) => <div className="setting-row" key={task.id}>
-        <label><input type="checkbox" checked={task.status === "DONE"} disabled={Boolean(pending)} onChange={(event) => void updateTask(task.id, event.target.checked)}/> {task.title}</label>
-        {task.analysisId && <Link className="language-button" href={`/analysis?analysis=${encodeURIComponent(task.analysisId)}`}>{text("来源分析", "Source analysis")}</Link>}
-      </div>)}
-      {data && !data.tasks.length && <p className="page-muted">{text("在 AI 分析中将建议加入任务，可在这里跟踪执行。", "Save recommendations as tasks from AI analysis to track them here.")}</p>}
-    </section>
+    <ActionTasks/>
     <section className="panel panel-pad" style={{ marginTop: 20 }}><h3>{text("最近操作", "Recent activity")}</h3>
       {data?.logs.map((log) => <div className="setting-row" key={log.id}><span>{log.action}</span><small>{new Date(log.createdAt).toLocaleString(locale === "zh" ? "zh-CN" : "en")}</small></div>)}
     </section>

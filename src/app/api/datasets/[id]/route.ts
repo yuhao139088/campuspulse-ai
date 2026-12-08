@@ -12,7 +12,21 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   try {
     const { space } = await workspaceAccess();
     const { id } = await context.params;
-    const rawPage = new URL(request.url).searchParams.get("page");
+    const query = new URL(request.url).searchParams;
+    const rawPage = query.get("page");
+    if (query.get("view") === "chart-fields") {
+      const dataset = await prisma.dataset.findFirst({ where: { id, spaceId: space.id }, select: { id: true, status: true, rowCount: true } });
+      if (!dataset) throw new ApiError(404, "Dataset not found / 未找到数据集");
+      const [fields] = await prisma.$queryRaw<{ columns: string[] | null; numericColumns: string[] | null }[]>`
+        SELECT "content"->'columns' AS "columns", "content"->'profile'->'numericColumns' AS "numericColumns"
+        FROM "Evidence" WHERE "datasetId" = ${id} AND "kind" IN ('OCR', 'TABLE') ORDER BY "createdAt", "id" LIMIT 1`;
+      if (!fields?.numericColumns && dataset.status === "READY") {
+        const evidence = await prisma.evidence.findFirst({ where: { datasetId: id, kind: { in: ["OCR", "TABLE"] } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { content: true } });
+        const data = evidence?.content as { rows?: DataRow[]; columns?: string[] } | undefined;
+        return NextResponse.json({ dataset, columns: data?.columns ?? [], numericColumns: inspectDataset(data?.rows ?? []).numericColumns });
+      }
+      return NextResponse.json({ dataset, columns: fields?.columns ?? [], numericColumns: fields?.numericColumns ?? [] });
+    }
     if (rawPage !== null) {
       const requested = z.coerce.number().int().min(1).max(20000).parse(rawPage);
       const dataset = await prisma.dataset.findFirst({ where: { id, spaceId: space.id } });
@@ -24,6 +38,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
         SELECT evidence."kind", jsonb_build_object(
           'columns', evidence."content"->'columns', 'dictionary', evidence."content"->'dictionary',
           'profile', evidence."content"->'profile', 'duplicates', evidence."content"->'duplicates',
+          'sourceSheet', evidence."content"->'sourceSheet',
           'ocr', CASE WHEN evidence."content"->'ocr'->'text' IS NOT NULL
             THEN jsonb_build_object('text', evidence."content"->'ocr'->'text', 'model', evidence."content"->'ocr'->'model', 'method', evidence."content"->'ocr'->'method') END,
           'rows', COALESCE((

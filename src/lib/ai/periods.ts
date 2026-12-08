@@ -1,4 +1,4 @@
-import { aggregateMetrics, type DataRow } from "./tools";
+import { aggregateMetrics, numericValue, type DataRow } from "./tools";
 
 export type PeriodResult = ReturnType<typeof analyzePeriods>;
 
@@ -32,7 +32,8 @@ export function analyzePeriods(rows: DataRow[], column: string, months: string[]
       const group = groups.get(month);
       if (!group) return [];
       const stats = metric ? aggregateMetrics(group.rows, metric) : null;
-      return [{ month, rowCount: group.rows.length, rowNumbers: group.rowNumbers.slice(0, 100), numericCount: stats?.count ?? null, total: stats?.count ? stats.total : null }];
+      const contribution = metric ? group.rowNumbers.filter((_, index) => numericValue(group.rows[index][metric]) !== null) : group.rowNumbers;
+      return [{ month, rowCount: group.rows.length, rowNumbers: contribution.slice(0, 100), numericCount: stats?.count ?? null, total: stats?.count ? stats.total : null, rowEvidenceVerified: true }];
     }),
   };
 }

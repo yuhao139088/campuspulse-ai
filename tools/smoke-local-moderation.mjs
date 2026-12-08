@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { cp, readFile, readdir } from "node:fs/promises";
 import { once } from "node:events";
+import * as XLSX from "xlsx";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { encode } from "next-auth/jwt";
@@ -15,6 +16,10 @@ const adminId = "fixture-admin";
 const userId = "fixture-user";
 const datasetId = "fixture-attendance";
 const offlinePrompt = "FIXTURE_FOR_OFFLINE_REVIEW";
+const workbook = XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["name"], ["Sample"]]), "报名");
+XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["attendance"], [43]]), "签到");
+const workbookBytes = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
 const db = await PGlite.create();
 const socket = new PGLiteSocketServer({ db, port: 0, host: "127.0.0.1", maxConnections: 20 });
 let app;
@@ -58,9 +63,13 @@ async function workspacePage(browser) {
   // PGlite multiplexes one PostgreSQL session, so serialize the browser's API requests.
   let pending = Promise.resolve();
   await page.route("**/api/**", (route) => {
-    const response = pending.then(async () => { await route.fulfill({ response: await route.fetch() }); });
-    pending = response.catch(() => undefined);
-    return response;
+    pending = pending.then(async () => {
+      try { await route.fulfill({ response: await route.fetch() }); }
+      catch (error) {
+        if (!(error instanceof Error) || !/Route is already handled|Fetch response has been disposed|Target page, context or browser has been closed/.test(error.message)) throw error;
+      }
+    });
+    return pending;
   });
   return page;
 }
@@ -74,7 +83,7 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
   const page = await workspacePage(browser);
   try {
     const pages = [
-      ["/dashboard", ".grid-main"], ["/datasets", ".dataset-card"], [`/datasets/${datasetId}`, "#data-preview table tbody tr"],
+      ["/dashboard", ".workspace-task"], ["/datasets", ".dataset-card"], [`/datasets/${datasetId}`, "#data-preview table tbody tr"],
       [`/analysis?analysis=${analysisId}`, ".analysis-source-link"], [`/canvas?dataset=${datasetId}`, ".chart-recommendations"],
       [`/reports?report=${reportId}`, ".prose-report"], ["/settings", ".account-security"], ["/admin", ".admin-tabs"],
     ];
@@ -113,16 +122,35 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
         await reload;
       }
     }
-    console.log("Passed eight populated workspace layouts at 320, 390, 768, 1440 and 2549 px, including the analysis source gap and data refresh action.");
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(appUrl + "/dashboard");
+    const row = page.locator(".workspace-task").filter({ hasText: offlinePrompt });
+    await expect(row).toContainText("测试负责人");
+    await expect(row).toContainText("2026-12-20");
+    await expect(row).toContainText("Checked the source table.");
+    await row.getByRole("button", { name: "分派与截止日期" }).click();
+    await row.locator('input[type="date"]').fill("2026-12-21");
+    await row.getByRole("button", { name: "保存分派" }).click();
+    await expect(row).toContainText("2026-12-21");
+    await page.goto(appUrl + "/datasets");
+    await page.locator('input[type="file"]').setInputFiles({ name: "多工作表样例.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: workbookBytes });
+    const sheetDialog = page.getByRole("dialog", { name: "选择要导入的工作表" });
+    await sheetDialog.getByRole("combobox", { name: "Excel 工作表" }).click();
+    await sheetDialog.getByRole("option", { name: "签到", exact: true }).click();
+    await sheetDialog.getByRole("button", { name: "导入所选工作表" }).click();
+    await page.getByRole("link", { name: /多工作表样例/ }).click();
+    await expect(page.getByText("Excel 工作表 · 签到")).toBeVisible();
+    await expect(page.getByRole("cell", { name: "43", exact: true })).toBeVisible();
+    console.log("Passed eight populated workspace layouts at 320, 390, 768, 1440 and 2549 px, including task assignment, the analysis source gap and data refresh.");
   } finally { await closeWorkspacePage(page); }
 }
 
 async function token(id) {
   return await encode({ secret, token: { sub: id, authVersion: 0, name: id, email: id + "@example.test" }, maxAge: 600 });
 }
-async function call(id, path, data, method = data ? "POST" : "GET") {
+async function call(id, path, data, method = data ? "POST" : "GET", spaceId) {
   return await fetch(appUrl + path, {
-    method, headers: { "Content-Type": "application/json", Cookie: "next-auth.session-token=" + await token(id) },
+    method, headers: { "Content-Type": "application/json", Cookie: "next-auth.session-token=" + await token(id) + (spaceId ? `; campuspulse-space=${spaceId}` : "") },
     ...(data ? { body: JSON.stringify(data) } : {}),
   });
 }
@@ -136,10 +164,11 @@ try {
   await db.exec(`
     INSERT INTO "User" ("id","name","email","globalRole","updatedAt") VALUES
       ('fixture-admin','审核测试管理员','fixture-admin@example.test','ADMIN',NOW()),
-      ('fixture-user','审核测试成员','fixture-user@example.test','USER',NOW());
+      ('fixture-user','审核测试成员','fixture-user@example.test','USER',NOW()),
+      ('fixture-assignee','测试负责人','fixture-assignee@example.test','USER',NOW());
     INSERT INTO "Space" ("id","name","slug","type","updatedAt") VALUES
       ('fixture-space','社团测试空间','personal-fixture-user','PERSONAL',NOW());
-    INSERT INTO "Membership" ("id","userId","spaceId","role") VALUES ('fixture-membership','fixture-user','fixture-space','OWNER');
+    INSERT INTO "Membership" ("id","userId","spaceId","role") VALUES ('fixture-membership','fixture-user','fixture-space','OWNER'), ('fixture-assignment','fixture-assignee','fixture-space','EDITOR');
     INSERT INTO "Dataset" ("id","name","spaceId","ownerId","sourceType","rowCount","columnCount","updatedAt") VALUES
       ('fixture-attendance','社团签到记录.csv','fixture-space','fixture-user','CSV',58,2,NOW());
   `);
@@ -196,7 +225,36 @@ try {
   assert.ok(queue.entries.some((entry) => entry.id === outageId && entry.source === "ai_unavailable"));
   assert.equal((await db.query('SELECT COUNT(*)::int AS count FROM "ActionTask"')).rows[0].count, 1);
   await checked(await call(adminId, "/api/platform/moderation", { id: outageId, status: "APPROVED" }, "PATCH"), 200);
-  await checked(await call(userId, "/api/tasks", { title: offlinePrompt }), 201);
+  const task = (await checked(await call(userId, "/api/tasks", { title: offlinePrompt }), 201).json()).task;
+  await checked(await call(userId, "/api/tasks", { id: task.id, assigneeId: adminId }, "PATCH"), 400);
+  await checked(await call(userId, "/api/tasks", { id: task.id, assigneeId: "fixture-assignee", dueOn: "2026-12-20" }, "PATCH"), 200);
+  await checked(await call("fixture-assignee", "/api/tasks", { id: task.id, status: "DONE" }, "PATCH"), 404);
+  await checked(await call("fixture-assignee", "/api/tasks", { id: task.id, status: "DONE", completionNote: "Checked the source table." }, "PATCH", "fixture-space"), 200);
+  const taskList = await checked(await call(userId, "/api/tasks"), 200).json();
+  const completed = taskList.tasks.find((item) => item.id === task.id);
+  assert.equal(completed.assigneeId, "fixture-assignee");
+  assert.equal(completed.dueOn, "2026-12-20");
+  assert.equal(completed.completionNote, "Checked the source table.");
+  assert.ok(completed.completedAt);
+  const chartFields = await checked(await call(userId, `/api/datasets/${datasetId}?view=chart-fields`), 200).json();
+  assert.deepEqual(chartFields.numericColumns, ["attendance"]);
+  assert.ok(!JSON.stringify(chartFields).includes('"rows"'));
+  const seriesUrl = `/api/canvas/series?dataset=${datasetId}&type=line&category=month&metric=attendance&aggregation=sum&month=1`;
+  const series = await checked(await call(userId, seriesUrl), 200).json();
+  assert.deepEqual(series, { datasetId, labels: ["2026-10"], values: [1711], groups: 1, rowCount: 58 });
+  await checked(await call(adminId, seriesUrl), 404);
+  const sheetForm = () => {
+    const form = new FormData();
+    form.set("file", new File([workbookBytes], "选表样例.xlsx"));
+    return form;
+  };
+  const inspect = sheetForm();
+  inspect.set("inspect", "sheets");
+  const upload = async (body) => fetch(appUrl + "/api/import", { method: "POST", headers: { Cookie: "next-auth.session-token=" + await token(userId) }, body });
+  assert.deepEqual((await checked(await upload(inspect), 200).json()).sheets, ["报名", "签到"]);
+  const invalid = sheetForm();
+  invalid.set("sheet", "不存在");
+  await checked(await upload(invalid), 400);
 
   if (process.env.CAMPUSPULSE_SMOKE_BROWSER === "1") {
     const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL });
@@ -231,6 +289,15 @@ try {
   const report = await checked(await call(userId, "/api/reports", { title: "签到复盘", datasetId, analysisId: analysis.id, locale: "zh" }), 201).json();
   assert.equal(report.report.content.analysisId, analysis.id);
   assert.match(report.markdown, /1711/);
+  const direct = await checked(await call(userId, "/api/reports", { title: "直接生成签到报告", datasetId, prompt: "10 月签到总数是多少？", locale: "zh" }), 201).json();
+  assert.match(direct.markdown, /\| 2026-10 \| attendance \| 1711 \|/);
+  assert.match(direct.markdown, /row=1#data-preview/);
+  assert.doesNotMatch(direct.markdown, /\/analysis\?analysis=/);
+  const markdown = await checked(await call(userId, "/api/reports/export", { title: direct.report.title, markdown: direct.markdown, format: "markdown" }), 200);
+  assert.equal(await markdown.text(), direct.markdown);
+  const docx = await checked(await call(userId, "/api/reports/export", { title: direct.report.title, markdown: direct.markdown, format: "docx" }), 200);
+  assert.match(docx.headers.get("Content-Type"), /wordprocessingml\.document/);
+  assert.equal(Buffer.from(await docx.arrayBuffer()).subarray(0, 4).toString("hex"), "504b0304");
   const reports = await checked(await call(userId, "/api/reports"), 200).json();
   assert.equal(reports.reports[0].content, undefined);
   if (process.env.CAMPUSPULSE_SMOKE_BROWSER === "1") {

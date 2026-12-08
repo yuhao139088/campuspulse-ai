@@ -103,7 +103,7 @@ export default function ProductionAnalysis() {
   const sourcePath = answer ? `/datasets/${encodeURIComponent(answer.dataset.id)}` : "";
   const reportQuery = answer ? new URLSearchParams({ dataset: answer.dataset.id, ...(answer.id ? { analysis: answer.id } : {}) }) : null;
   const canvasQuery = answer ? new URLSearchParams({ dataset: answer.dataset.id, ...(period?.metric ? { category: period.column, metric: period.metric } : {}) }) : null;
-  const stageLabel = { loading: text("正在读取数据集…", "Loading dataset…"), statistics: text("正在检查字段与计算统计…", "Checking fields and computing statistics…"), retrieval: text("正在检索空间资料…", "Retrieving workspace references…"), model: text("正在等待模型响应…", "Waiting for the model…"), tools: text("正在执行数据工具…", "Running data tools…"), saving: text("正在保存分析记录…", "Saving analysis…") };
+  const stageLabel = { reviewing_input: text("正在检查分析问题…", "Checking the analysis request…"), reviewing_output: text("正在审核分析结果…", "Reviewing the analysis result…"), loading: text("正在读取数据集…", "Loading dataset…"), statistics: text("正在检查字段与计算统计…", "Checking fields and computing statistics…"), retrieval: text("正在检索空间资料…", "Retrieving workspace references…"), model: text("正在等待模型响应…", "Waiting for the model…"), tools: text("正在执行数据工具…", "Running data tools…"), saving: text("正在保存分析记录…", "Saving analysis…") };
   return <WorkspaceShell production active="/analysis" title="" subtitle="">
     <div className="analysis-layout">
       <section className="panel panel-pad" aria-busy={busy}>
@@ -130,6 +130,8 @@ export default function ProductionAnalysis() {
       <div className="result-header"><h3>{answer.prompt}</h3><span className="status-badge ready">{result.mode === "computed"
         ? text("服务端统计", "Server-calculated") : result.mode === "demo" ? text("模拟演示数据", "Simulated data") : result.mode === "live" ? text("实时模型", "Live model") : text("历史结果", "Saved result")}{result.mode === "live" && result.model ? " · " + result.model : ""}</span></div>
       <Link className="language-button analysis-source-link" href={sourcePath}><span>{text("数据来源", "Data source")} · {answer.dataset.name}</span></Link>
+      {result.partial && <p className="notice-card">{text("模型未完成说明，已保留服务端计算与证据。", "The model did not finish. Calculated results and their evidence are available below.")}</p>}
+      {!result.guarded && result.mode === "live" && <p className="notice-card">{text("这份历史分析生成于数值校验上线之前，建议重新分析以核验正文中的数字。", "This saved analysis predates figure validation. Run it again to verify figures mentioned in the summary.")}</p>}
       <div className="markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]} allowedElements={["p", "strong", "em", "ul", "ol", "li", "blockquote", "code", "pre", "h1", "h2", "h3", "h4", "table", "thead", "tbody", "tr", "td", "th", "hr", "br"]} unwrapDisallowed>{result.answer}</ReactMarkdown></div>
       {period && <section className="section-stack" aria-label={text("已核验统计", "Verified statistics")}>
         <h4>{text("已核验统计", "Verified statistics")}</h4>
@@ -138,7 +140,15 @@ export default function ProductionAnalysis() {
         {period.periods.map((item) => <div className="trace-item" key={item.month}>
           <p><strong>{item.month}</strong> · {period.metric ? `${period.metric} ${text("合计", "total")} ${item.total ?? "—"}` : `${item.rowCount} ${text("行", "rows")}`}</p>
           <div className="report-downloads">{item.rowNumbers.slice(0, 10).map((row) => <Link key={row} className="language-button" href={`${sourcePath}?row=${row}#data-preview`}>{text(`第 ${row} 行`, `Row ${row}`)}</Link>)}</div>
-          {item.rowCount > 10 && <small className="page-muted">{text(`共 ${item.rowCount} 行。上方显示前 10 个行号。`, `${item.rowCount} records. The first 10 row links are shown above.`)}</small>}
+          <small className="page-muted">{period.metric && item.rowEvidenceVerified ? text(`有效数值 ${item.numericCount ?? 0} / 月内记录 ${item.rowCount}`, `${item.numericCount ?? 0} valid values / ${item.rowCount} records in the month`) : text(`月内记录 ${item.rowCount}`, `${item.rowCount} records in the month`)}{item.rowNumbers.length > 10 && text(" · 显示前 10 行", " · First 10 rows shown")}</small>
+        </div>)}
+      </section>}
+      {!!result.verifiedFigures?.length && <section className="section-stack">
+        <h4>{text("工具计算与来源行", "Tool calculations and source rows")}</h4>
+        {result.verifiedFigures.some((figure) => figure.kind === "ratio") && <p className="page-muted">{text("比率使用舍入前的合计值计算，分子和分母最多显示两位小数。", "Ratios use totals before rounding. Numerators and denominators display up to two decimal places.")}</p>}
+        {result.verifiedFigures.map((figure, index) => <div className="trace-item" key={index}>
+          <p><strong>{figure.fields.join(" / ")}{figure.group && ` · ${figure.group}`}</strong><br/>{figure.kind === "aggregate" ? text(`合计 ${figure.values[0]} · 平均 ${figure.values[1]} · 最小 ${figure.values[2]} · 最大 ${figure.values[3]}`, `Total ${figure.values[0]} · Average ${figure.values[1]} · Min ${figure.values[2]} · Max ${figure.values[3]}`) : text(`比率 ${figure.values[0]}% · 分子 ${figure.values[1]} · 分母 ${figure.values[2]}`, `Ratio ${figure.values[0]}% · Numerator ${figure.values[1]} · Denominator ${figure.values[2]}`)} · {text(`${figure.count} 条有效行`, `${figure.count} contributing rows`)}</p>
+          <div className="report-downloads">{figure.rowNumbers.slice(0, 10).map((row) => <Link key={row} className="language-button" href={`${sourcePath}?row=${row}#data-preview`}>{text(`第 ${row} 行`, `Row ${row}`)}</Link>)}</div>
         </div>)}
       </section>}
       <div className="analysis-columns">

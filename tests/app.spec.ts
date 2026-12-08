@@ -58,6 +58,9 @@ test("english locale carries through workspace pages without duplicate-key error
   await page.goto("/reports");
   await expect(page.getByText("Generate report")).toBeVisible();
   await expect(page.getByText("Ready to generate this report?")).toBeVisible();
+  await page.getByRole("button", { name: "Start generation", exact: true }).click();
+  await expect(page.locator(".markdown-preview")).toContainText("Executive summary · simulated data");
+  await expect(page.getByRole("button", { name: "Download DOCX", exact: true })).toBeVisible();
   await expect(page.locator(".report-list")).not.toContainText("刚刚");
   await page.getByRole("button", { name: "New report", exact: true }).click();
   await expect(page.getByLabel("Report name", { exact: true })).toBeVisible();

@@ -34,7 +34,22 @@ export function rankWorkspaceReferences(query: string, references: WorkspaceRefe
     .sort((left, right) => right.relevance - left.relevance || left.id.localeCompare(right.id)).slice(0, 3);
 }
 
-export async function workspaceKnowledge(spaceId: string, query: string, locale: "zh" | "en", demo = false) {
-  const references = demo ? [] : await prisma.workspaceReference.findMany({ where: { spaceId }, orderBy: { updatedAt: "desc" }, take: 100, select: { id: true, title: true, content: true, version: true } });
+export async function workspaceKnowledge(spaceId: string, query: string, locale: "zh" | "en", demo = false, signal?: AbortSignal) {
+  const references: WorkspaceReference[] = [];
+  const queryTerms = [...terms(query)];
+  if (!demo && queryTerms.length) {
+    const batchSize = 100;
+    let after: string | undefined;
+    while (true) {
+      signal?.throwIfAborted();
+      const batch: WorkspaceReference[] = await prisma.workspaceReference.findMany({ where: { spaceId, ...(after ? { id: { gt: after } } : {}) }, orderBy: { id: "asc" }, take: batchSize, select: { id: true, title: true, content: true, version: true } });
+      for (const reference of batch) {
+        const referenceTerms = terms(`${reference.title}\n${reference.content}`);
+        if (queryTerms.some((term) => referenceTerms.has(term))) references.push(reference);
+      }
+      if (batch.length < batchSize) break;
+      after = batch.at(-1)?.id;
+    }
+  }
   return [...rankWorkspaceReferences(query, references), ...retrieveKnowledge(query, locale)].slice(0, 5);
 }

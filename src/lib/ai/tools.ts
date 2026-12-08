@@ -15,7 +15,7 @@ export type Anomaly = {
   reason: string;
 };
 
-const numericValue = (value: DataRow[string]) => {
+export const numericValue = (value: DataRow[string]) => {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) return Number(value);
   return null;
@@ -36,21 +36,22 @@ export function aggregateMetrics(rows: DataRow[], metricColumn: string) {
   return { metricColumn, count: values.length, total: Math.round(total * 100) / 100, average: values.length ? Math.round((total / values.length) * 100) / 100 : 0, min: values.length ? Math.min(...values) : 0, max: values.length ? Math.max(...values) : 0 };
 }
 
-export function calculateRatio(rows: DataRow[], numeratorColumn: string, denominatorColumn: string, groupBy?: string) {
-  const groups = new Map<string, { value: DataRow[string]; numerator: number; denominator: number; validRows: number; excludedRows: number }>();
-  for (const row of rows) {
+export function calculateRatio(rows: DataRow[], numeratorColumn: string, denominatorColumn: string, groupBy?: string, includeEvidence = false) {
+  const groups = new Map<string, { value: DataRow[string]; numerator: number; denominator: number; validRows: number; excludedRows: number; rowNumbers: number[] }>();
+  for (const [index, row] of rows.entries()) {
     const numerator = numericValue(row[numeratorColumn]);
     const denominator = numericValue(row[denominatorColumn]);
     const value = groupBy ? row[groupBy] : "all";
     const missing = value === null || value === undefined || value === "";
     const key = groupBy ? (missing ? "missing:" : `${typeof value}:`) + String(value) : "all";
-    const totals = groups.get(key) ?? { value, numerator: 0, denominator: 0, validRows: 0, excludedRows: 0 };
+    const totals = groups.get(key) ?? { value, numerator: 0, denominator: 0, validRows: 0, excludedRows: 0, rowNumbers: [] };
     if (numerator === null || denominator === null || denominator === 0) {
       totals.excludedRows += 1;
     } else {
       totals.numerator += numerator;
       totals.denominator += denominator;
       totals.validRows += 1;
+      if (includeEvidence && totals.rowNumbers.length < 100) totals.rowNumbers.push(index + 1);
     }
     groups.set(key, totals);
   }
@@ -67,6 +68,7 @@ export function calculateRatio(rows: DataRow[], numeratorColumn: string, denomin
     ratioPercent: values.denominator ? Math.round((values.numerator / values.denominator) * 10000) / 100 : null,
     validRows: values.validRows,
     excludedRows: values.excludedRows,
+    ...(includeEvidence ? { rowNumbers: values.rowNumbers } : {}),
   }));
   return { numeratorColumn, denominatorColumn, groupBy: groupBy ?? null, results };
 }

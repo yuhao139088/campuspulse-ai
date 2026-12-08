@@ -18,6 +18,7 @@ test("mobile evidence links open the correct page and row", async ({ page, baseU
   await page.goto("/datasets/statistics-fixture?row=58#data-preview");
   const highlighted = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "58", exact: true }) });
   await expect(highlighted).toHaveAttribute("aria-current", "true");
+  await expect(highlighted).toBeFocused();
   await expect(highlighted.getByRole("cell", { name: "2026-10" })).toBeVisible();
   await page.getByRole("button", { name: "上一页" }).click();
   await expect(page.getByRole("rowheader", { name: "1", exact: true })).toBeVisible();

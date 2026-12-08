@@ -25,7 +25,7 @@ describe("chart recommendation Agent", () => {
     mocks.findFirst.mockResolvedValueOnce({ id: "selected-dataset", name: "club-operations.csv", evidence: [{ kind: "TABLE", content: { rows } }] });
     const result = await runAgent("space", "10 月签到总数是多少？", "zh", "selected-dataset");
     expect(result.mode).toBe("computed");
-    expect(result.period?.periods).toEqual([{ month: "2026-10", rowCount: 3, rowNumbers: [6, 7, 8], numericCount: 3, total: 621 }]);
+    expect(result.period?.periods).toEqual([{ month: "2026-10", rowCount: 3, rowNumbers: [6, 7, 8], numericCount: 3, total: 621, rowEvidenceVerified: true }]);
     expect(mocks.callAI).not.toHaveBeenCalled();
     const chart = chartData(rows, { title: "Monthly attendance", type: "line", category: "month", metric: "attendance", aggregation: "sum", groupByMonth: true });
     expect(chart.values[chart.labels.indexOf("2026-10")]).toBe(621);
@@ -33,6 +33,36 @@ describe("chart recommendation Agent", () => {
     expect(report).toContain("| 2026-10 | attendance | 621 |");
     expect(report).toContain("/datasets/selected-dataset?row=8#data-preview");
     expect(report).toContain("/analysis?analysis=analysis-1");
+  });
+
+  it("only links rows that actually contribute to a monthly total, including a valid zero", async () => {
+    const rows = [12, null, 0, 13].map((attendance) => ({ month: "2026-10", attendance }));
+    mocks.findFirst.mockResolvedValueOnce({ id: "selected-dataset", name: "Attendance", evidence: [{ kind: "TABLE", content: { rows } }] });
+    const result = await runAgent("space", "10 月签到总数是多少？", "zh", "selected-dataset");
+    expect(result.period?.periods[0]).toMatchObject({ total: 25, rowCount: 4, numericCount: 3, rowNumbers: [1, 3, 4] });
+  });
+
+  it("rejects a model's invented figures and renders calculated totals with contributing rows", async () => {
+    const rows = [{ attendance: 12, phone: "private fixture" }, { attendance: 13, phone: "private fixture" }];
+    mocks.findFirst.mockResolvedValueOnce({ id: "selected-dataset", name: "Attendance", evidence: [{ kind: "TABLE", content: { rows } }] });
+    mocks.callAI.mockResolvedValueOnce({ content: "", tool_calls: [{ id: "calc", function: { name: "aggregate_metrics", arguments: '{"column":"attendance"}' } }] })
+      .mockResolvedValueOnce({ content: JSON.stringify({ answer: "签到合计 **99**\n核对原始记录。", actionPlan: ["添加九十九人"], traces: [{ name: "detect_anomalies", arguments: { column: "attendance" }, result: [{ rowIndex: 0, value: 99, zScore: 50 }] }] }) });
+    const result = await runAgent("space", "核对整体签到", "zh", "selected-dataset");
+    expect(result.answer).toBe("核对原始记录。");
+    expect(result.actionPlan).toEqual([]);
+    expect(result.verifiedAnomalies).toEqual([]);
+    expect(result.verifiedFigures).toMatchObject([{ fields: ["attendance"], values: [25, 12.5, 12, 13], rowNumbers: [1, 2] }]);
+    expect(JSON.stringify(mocks.callAI.mock.calls[0][0])).not.toMatch(/private fixture|"phone"/);
+    const report = evidenceReport("签到复盘", "zh", { id: "analysis-1", prompt: "核对整体签到", answer: result.answer, result, dataset: { id: "selected-dataset", name: "Attendance" } });
+    expect(report).toContain("合计 25");
+    expect(report).not.toContain("99");
+  });
+
+  it("retains calculated figures when the upstream model disconnects after a tool run", async () => {
+    mocks.callAI.mockResolvedValueOnce({ content: "", tool_calls: [{ id: "calc", function: { name: "aggregate_metrics", arguments: '{"column":"checkedIn"}' } }] })
+      .mockRejectedValueOnce(new Error("model unavailable"));
+    const result = await runAgent("space", "Review all check-ins", "en", "selected-dataset");
+    expect(result).toMatchObject({ mode: "computed", partial: true, verifiedFigures: [{ values: [35, 17.5, 15, 20], rowNumbers: [1, 2] }] });
   });
 
   it("blocks a conclusion for a month without data and suggests a verification task", async () => {
@@ -60,6 +90,9 @@ describe("chart recommendation Agent", () => {
       { group: "Workshop", numerator: 15, denominator: 20, ratioPercent: 75, validRows: 1, excludedRows: 0 },
       { group: "Welcome", numerator: 20, denominator: 40, ratioPercent: 50, validRows: 1, excludedRows: 0 },
     ]);
+    const report = evidenceReport("Ratio review", "en", { id: "analysis-2", prompt: "Calculate a ratio by activity", answer: result.answer, result, dataset: { id: "selected-dataset", name: "Ratings" } });
+    expect(report).toContain("Ratios use totals before rounding.");
+    expect(report).toContain("Ratio 75%, numerator 15, denominator 20");
   });
 
   it("rejects ratio calculations that reference columns outside the dataset", async () => {

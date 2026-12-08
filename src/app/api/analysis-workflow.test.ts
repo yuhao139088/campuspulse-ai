@@ -59,6 +59,23 @@ describe("saved analysis workflow", () => {
     expect(mocks.saveReport).not.toHaveBeenCalled();
   });
 
+  it("builds a direct report with calculated numbers and source rows without rewriting them", async () => {
+    mocks.findDataset.mockResolvedValue({ id: "dataset-a" });
+    mocks.runAgent.mockResolvedValue({ datasetId: "dataset-a", source: { name: "October.csv" }, answer: "Check the attendance totals below.", guarded: true, partial: true,
+      verifiedFigures: [{ kind: "aggregate", fields: ["attendance"], values: [621, 310.5, 300, 321], rowNumbers: [1, 3], count: 2 }],
+    });
+    const response = await buildReport(post({ title: "October review", datasetId: "dataset-a", prompt: "October attendance", locale: "en" }));
+    expect(response.status).toBe(201);
+    const { markdown, report } = await response.json();
+    expect(markdown).toContain("Total 621");
+    expect(markdown).toContain("/datasets/dataset-a?row=3#data-preview");
+    expect(markdown).toContain("The model did not finish.");
+    expect(markdown).not.toContain("/analysis?analysis=");
+    expect(report.content.markdown).toBe(markdown);
+    expect(mocks.runAgent).toHaveBeenCalledOnce();
+    expect(mocks.callAI).not.toHaveBeenCalled();
+  });
+
   it("links follow-up tasks to the authorized analysis", async () => {
     mocks.saveTask.mockResolvedValue({ id: "task-a" });
     expect((await createTask(post({ title: "Collect missing records", analysisId: "analysis-a" }))).status).toBe(201);
@@ -78,7 +95,7 @@ describe("saved analysis workflow", () => {
     }));
     expect(response.headers.get("content-type")).toContain("application/x-ndjson");
     expect((await response.text()).trim().split("\n").map((line) => JSON.parse(line))).toEqual([
-      { stage: "loading" }, { stage: "statistics" }, { stage: "saving" }, { result: { ...stats, id: "analysis-a" } },
+      { stage: "reviewing_input" }, { stage: "loading" }, { stage: "statistics" }, { stage: "reviewing_output" }, { stage: "saving" }, { result: { ...stats, id: "analysis-a" } },
     ]);
     expect(mocks.saveAnalysis).toHaveBeenCalledOnce();
   });
@@ -94,6 +111,7 @@ describe("saved analysis workflow", () => {
       method: "POST", headers: { Accept: "application/x-ndjson" }, body: JSON.stringify({ prompt: "Wait for model", datasetId: "dataset-a" }),
     }));
     const reader = response.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("reviewing_input");
     const { value } = await reader.read();
     expect(new TextDecoder().decode(value)).toContain("model");
     await reader.cancel();
@@ -109,6 +127,13 @@ describe("saved analysis workflow", () => {
     expect(mocks.references).toHaveBeenCalledWith(expect.objectContaining({ where: { spaceId: "space-a" } }));
     expect((await workspaceKnowledge("space-a", "attendance policy", "en"))[0]).toMatchObject({ id: "good", version: 3 });
     expect(await workspaceKnowledge("space-a", "planetary telescope", "en")).toEqual([]);
+  });
+
+  it("continues scanning older workspace references past the first hundred", async () => {
+    mocks.references.mockResolvedValueOnce(Array.from({ length: 100 }, (_, index) => ({ id: `item-${index}`, title: "设备采购", content: "设备清单", version: 1 })))
+      .mockResolvedValueOnce([{ id: "older-reference", title: "签到规则", content: "核对签到。", version: 4 }]);
+    expect((await workspaceKnowledge("space-a", "签到规则", "zh"))[0]).toMatchObject({ id: "older-reference", version: 4 });
+    expect(mocks.references).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: { spaceId: "space-a", id: { gt: "item-99" } } }));
   });
 
   it("retains original OCR evidence and recalculates profiles from reviewed values", async () => {

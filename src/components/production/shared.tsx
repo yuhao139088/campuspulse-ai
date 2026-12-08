@@ -14,6 +14,7 @@ export async function request<T>(url: string, method = "GET", data?: unknown): P
 }
 export function useResource<T>(url: string) {
   const [data, setData] = useState<T | null>(null);
+  const [dataUrl, setDataUrl] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const generation = useRef(0);
@@ -23,7 +24,7 @@ export function useResource<T>(url: string) {
     setLoading(true); setError("");
     try {
       const result = await request<T>(url);
-      if (generation.current === current) setData(result);
+      if (generation.current === current) { setData(result); setDataUrl(url); }
     } catch (failure) {
       if (generation.current === current) setError(failure instanceof Error ? failure.message : "Request failed");
     } finally { if (generation.current === current) setLoading(false); }
@@ -33,7 +34,7 @@ export function useResource<T>(url: string) {
     const timer = window.setTimeout(() => { void refresh(); }, 0);
     return () => { window.clearTimeout(timer); operations.current++; };
   }, [refresh]);
-  return { data, error, loading, refresh, setData };
+  return { data, url: dataUrl, error, loading, refresh, setData };
 }
 function ModerationStatus({ id }: { id: string }) {
   const { text } = useText();
@@ -87,5 +88,5 @@ export function Notice({ error, loading }: { error?: string; loading?: boolean }
   if (id && message && error?.replace(/^Error: /, "").startsWith(offlineModerationTitle + " · ")) return <OfflineModerationNotice key={id} id={id} message={message}/>;
   return message ? <div className="auth-error"><div role="alert">{message}</div>{id && <ModerationStatus key={id} id={id}/>}</div> : loading ? <div className="notice-card">{text("正在加载…", "Loading…")}</div> : null;
 }
-export type Dataset = { id: string; name: string; description?: string; rowCount: number; columnCount: number; healthScore: number | null; sourceType: string; status: string; updatedAt: string; evidence?: { kind: string; content: { rows?: Record<string, unknown>[]; columns?: string[]; dictionary?: { field: string; meaning: string; type: string }[]; ocr?: { text: string; method: string; model: string }; profile?: { missingCells: number; numericColumns: string[] }; duplicates?: number } }[] };
+export type Dataset = { id: string; name: string; description?: string; rowCount: number; columnCount: number; healthScore: number | null; sourceType: string; status: string; updatedAt: string; evidence?: { kind: string; content: { rows?: Record<string, unknown>[]; columns?: string[]; sourceSheet?: string; dictionary?: { field: string; meaning: string; type: string }[]; ocr?: { text: string; method: string; model: string }; profile?: { missingCells: number; numericColumns: string[] }; duplicates?: number } }[] };
 export function DatasetSelect({ datasets, value, onChange, disabled = false }: { datasets: Dataset[]; value: string; onChange: (value: string) => void; disabled?: boolean }) { const { text } = useText(); return <RoundedSelect className="auth-input" aria-label={text("选择数据集", "Select dataset")} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}><option value="">{text("选择数据集", "Select dataset")}</option>{datasets.filter((item) => item.status !== "PROCESSING").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</RoundedSelect>; }

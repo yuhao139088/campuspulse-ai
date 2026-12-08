@@ -22,6 +22,7 @@ describe("CampusPulse API contracts", () => {
     const response = await reports(new Request("http://localhost/api/reports", { method: "POST", body: JSON.stringify({ title: "测试报告", prompt: "复盘签到", locale: "en" }), headers: { "Content-Type": "application/json" } }));
     const payload = await response.json();
     expect(response.status).toBe(200);
-    expect(payload.markdown).toContain("Executive summary");
+    expect(payload.mode).toBe("demo");
+    expect(payload.markdown).toContain("Executive summary · simulated data");
   });
 });
