@@ -57,9 +57,9 @@ const provider = createServer(async (request, response) => {
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) } }] }));
 });
 
-async function workspacePage(browser) {
+async function workspacePage(browser, accountId = userId) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
-  await page.context().addCookies([{ name: "next-auth.session-token", value: await token(userId), url: appUrl }]);
+  await page.context().addCookies([{ name: "next-auth.session-token", value: await token(accountId), url: appUrl }]);
   // PGlite multiplexes one PostgreSQL session, so serialize the browser's API requests.
   let pending = Promise.resolve();
   await page.route("**/api/**", (route) => {
@@ -195,6 +195,23 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   const settings = { enabled: true, provider: "ai", endpoint: "", aiText: true, savedText: true, imageText: false, imageFile: false, timeout: 8 };
+  const adminSpaces = await checked(await call(adminId, "/api/spaces"), 200).json();
+  const adminPersonal = adminSpaces.spaces[0];
+  assert.equal(adminSpaces.active, adminPersonal.id);
+  assert.equal(adminPersonal.isOwner, true);
+  assert.deepEqual(adminSpaces.spaces.filter((space) => !space.isOwner).map(({ id, role }) => ({ id, role })), [{ id: "fixture-space", role: "PLATFORM_ADMIN" }]);
+  const memberSpaces = await checked(await call(userId, "/api/spaces"), 200).json();
+  assert.deepEqual(memberSpaces.spaces.map((space) => space.id), ["fixture-space"]);
+  await checked(await call(userId, "/api/spaces", { id: adminPersonal.id }, "PATCH"), 403);
+  await checked(await call(userId, "/api/datasets", undefined, "GET", adminPersonal.id), 403);
+  const staleSelection = await checked(await call(userId, "/api/spaces", undefined, "GET", adminPersonal.id), 200);
+  assert.match(staleSelection.headers.get("set-cookie"), /campuspulse-space=;/);
+  assert.equal((await staleSelection.json()).active, "fixture-space");
+  const deletedSelection = await checked(await call(adminId, "/api/spaces", undefined, "GET", "deleted-space"), 200);
+  assert.match(deletedSelection.headers.get("set-cookie"), /campuspulse-space=;/);
+  assert.equal((await deletedSelection.json()).active, adminPersonal.id);
+  await checked(await call(adminId, "/api/spaces", { id: "fixture-space" }, "PATCH"), 200);
+  await checked(await call("fixture-assignee", "/api/spaces", { id: "fixture-space" }, "PATCH"), 200);
   await checked(await call(adminId, "/api/platform/config", { section: "moderation", value: settings }, "PUT"), 200);
   await checked(await call(adminId, "/api/platform/config", { action: "moderation_test" }), 200);
   const title = "FIXTURE_FOR_MANUAL_REVIEW";
@@ -258,6 +275,13 @@ try {
 
   if (process.env.CAMPUSPULSE_SMOKE_BROWSER === "1") {
     const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL });
+    const adminPage = await workspacePage(browser, adminId);
+    try {
+      await adminPage.goto(appUrl + "/settings");
+      await adminPage.getByRole("combobox", { name: "当前空间" }).click();
+      await expect(adminPage.getByRole("option", { name: /社团测试空间（非本人空间） · 系统管理员/ })).toBeVisible();
+      await expect(adminPage.getByRole("option", { name: "个人空间 · OWNER" })).toBeVisible();
+    } finally { await closeWorkspacePage(adminPage); }
     const page = await workspacePage(browser);
     try {
       await page.goto(appUrl + `/analysis?dataset=${datasetId}`);

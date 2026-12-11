@@ -8,11 +8,23 @@ import { getPersonalSpace } from "@/lib/workspace";
 export async function GET() {
   try {
     const user = await currentUser();
-    if (user.demo) return NextResponse.json({ user, spaces: [{ id: "demo-space", name: "演示空间", role: "OWNER" }], active: "demo-space" });
-    await getPersonalSpace(user.id);
+    if (user.demo) return NextResponse.json({ user, spaces: [{ id: "demo-space", name: "演示空间", role: "OWNER", isOwner: true }], active: "demo-space" });
+    const personal = await getPersonalSpace(user.id);
     const memberships = await prisma.membership.findMany({ where: { userId: user.id }, include: { space: true } });
-    const active = (await cookies()).get("campuspulse-space")?.value ?? memberships.find((item) => item.space.type === "PERSONAL")?.spaceId;
-    const spaces = user.globalRole === "ADMIN" ? (await prisma.space.findMany({ orderBy: { createdAt: "asc" } })).map((space) => ({ ...space, role: "OWNER" })) : memberships.map((item) => ({ ...item.space, role: item.role }));
+    const roles = new Map(memberships.map(({ spaceId, role }) => [spaceId, role]));
+    const available = user.globalRole === "ADMIN"
+      ? await prisma.space.findMany({ orderBy: { createdAt: "asc" } })
+      : memberships.map(({ space }) => space);
+    const spaces = available.map((space) => ({
+      ...space,
+      role: roles.get(space.id) ?? "PLATFORM_ADMIN",
+      isOwner: roles.get(space.id) === "OWNER",
+    })).sort((left, right) => Number(right.id === personal.id) - Number(left.id === personal.id)
+      || Number(right.isOwner) - Number(left.isOwner));
+    const cookieStore = await cookies();
+    const requested = cookieStore.get("campuspulse-space")?.value;
+    const active = spaces.find(({ id }) => id === requested)?.id ?? personal.id;
+    if (requested && requested !== active) cookieStore.delete("campuspulse-space");
     return NextResponse.json({ user: { id: user.id, name: user.name, email: user.email, globalRole: user.globalRole }, spaces, active });
   } catch (error) { return apiFailure(error); }
 }
@@ -32,7 +44,11 @@ export async function PATCH(request: Request) {
   try {
     const user = await currentUser();
     const { id } = z.object({ id: z.string().min(1) }).parse(await request.json());
-    if (!user.demo && (user.globalRole === "ADMIN" ? !await prisma.space.findUnique({ where: { id } }) : !await prisma.membership.findUnique({ where: { userId_spaceId: { userId: user.id, spaceId: id } } }))) throw new ApiError(403, "No access to this workspace");
+    const accessible = user.demo ? id === "demo-space" : await prisma.space.findFirst({
+      where: { id, ...(user.globalRole === "ADMIN" ? {} : { memberships: { some: { userId: user.id } } }) },
+      select: { id: true },
+    });
+    if (!accessible) throw new ApiError(403, "No access to this workspace / 无权访问此空间");
     (await cookies()).set("campuspulse-space", id, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" });
     return NextResponse.json({ ok: true });
   } catch (error) { return apiFailure(error); }
