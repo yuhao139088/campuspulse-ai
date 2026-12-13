@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { workspaceAccess, apiFailure, ApiError, audit } from "@/lib/access";
 import { prisma } from "@/lib/prisma";
-import { removeObject } from "@/lib/storage";
+import { revisionNumber, tableChange } from "@/lib/dataset-edits";
+import { restoreDataset, reviseDataset, trashDataset } from "@/lib/dataset-history";
 import { inspectDataset, type DataRow } from "@/lib/ai/tools";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
@@ -10,7 +11,7 @@ import { reviewContent } from "@/lib/security/moderation";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const { space } = await workspaceAccess();
+    const { space, user, role } = await workspaceAccess();
     const { id } = await context.params;
     const query = new URL(request.url).searchParams;
     const rawPage = query.get("page");
@@ -29,28 +30,46 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     }
     if (rawPage !== null) {
       const requested = z.coerce.number().int().min(1).max(20000).parse(rawPage);
-      const dataset = await prisma.dataset.findFirst({ where: { id, spaceId: space.id } });
-      if (!dataset) throw new ApiError(404, "Dataset not found / 未找到数据集");
-      const size = 50;
-      const page = Math.min(requested, Math.max(1, Math.ceil(dataset.rowCount / size)));
-      const start = (page - 1) * size;
-      const evidence = await prisma.$queryRaw<{ kind: string; content: Prisma.JsonValue }[]>`
-        SELECT evidence."kind", jsonb_build_object(
-          'columns', evidence."content"->'columns', 'dictionary', evidence."content"->'dictionary',
-          'profile', evidence."content"->'profile', 'duplicates', evidence."content"->'duplicates',
-          'sourceSheet', evidence."content"->'sourceSheet',
-          'ocr', CASE WHEN evidence."content"->'ocr'->'text' IS NOT NULL
-            THEN jsonb_build_object('text', evidence."content"->'ocr'->'text', 'model', evidence."content"->'ocr'->'model', 'method', evidence."content"->'ocr'->'method') END,
-          'rows', COALESCE((
-            SELECT jsonb_agg(evidence."content"->'rows'->position ORDER BY position)
-            FROM generate_series(${start}::integer, ${Math.min(start + size, dataset.rowCount) - 1}::integer) AS indexes(position)
-            WHERE evidence."content"->'rows'->position IS NOT NULL
-          ), '[]'::jsonb)
-        ) AS "content" FROM "Evidence" AS evidence
-        JOIN "Dataset" AS dataset ON dataset."id" = evidence."datasetId"
-        WHERE dataset."id" = ${id} AND dataset."spaceId" = ${space.id} AND evidence."kind" IN ('OCR', 'TABLE')
-        ORDER BY evidence."createdAt", evidence."id" LIMIT 1`;
-      return NextResponse.json({ dataset: { ...dataset, evidence }, page: { number: page, size, total: dataset.rowCount } });
+      const selected = query.has("version") ? revisionNumber.parse(Number(query.get("version"))) : null;
+      return await prisma.$transaction(async tx => {
+        const dataset = await tx.dataset.findFirst({ where: { id, spaceId: space.id } });
+        if (!dataset) throw new ApiError(404, "Dataset not found / 未找到数据集");
+        const history = await tx.$queryRaw<{ version: number; updatedAt: Date; rowCount: number; healthScore: number | null; description: string | null }[]>`
+          SELECT "version", "updatedAt", "rowCount", "healthScore", "description" FROM "DatasetRevision"
+          WHERE "spaceId" = ${space.id} AND "datasetId" = ${id} ORDER BY "version" DESC`;
+        const latest = (history[0]?.version ?? 0) + 1;
+        const version = selected ?? latest;
+        const past = history.find(entry => entry.version === version);
+        if (version !== latest && !past) throw new ApiError(404, "Version not found / 未找到版本");
+        const size = 50;
+        const total = past?.rowCount ?? dataset.rowCount;
+        const page = Math.min(requested, Math.max(1, Math.ceil(total / size)));
+        const start = (page - 1) * size;
+        const evidence = await tx.$queryRaw<{ kind: string; content: Prisma.JsonValue }[]>`
+          WITH evidence AS (
+            SELECT e.kind, COALESCE(v.content, e.content) AS content
+            FROM "Evidence" e LEFT JOIN "DatasetRevision" v ON v."datasetId" = e."datasetId"
+              AND v."spaceId" = ${space.id} AND v.version = ${version}
+            WHERE e."datasetId" = ${id} AND e.kind IN ('OCR','TABLE')
+            ORDER BY e."createdAt", e.id LIMIT 1
+          )
+          SELECT evidence."kind", jsonb_build_object(
+            'columns', evidence."content"->'columns', 'dictionary', evidence."content"->'dictionary',
+            'profile', evidence."content"->'profile', 'duplicates', evidence."content"->'duplicates',
+            'sourceSheet', evidence."content"->'sourceSheet',
+            'ocr', CASE WHEN evidence."content"->'ocr'->'text' IS NOT NULL
+              THEN jsonb_build_object('text', evidence."content"->'ocr'->'text', 'model', evidence."content"->'ocr'->'model', 'method', evidence."content"->'ocr'->'method') END,
+            'rows', COALESCE((
+              SELECT jsonb_agg(evidence."content"->'rows'->position ORDER BY position)
+              FROM generate_series(${start}::integer, ${Math.min(start + size, total) - 1}::integer) AS indexes(position)
+              WHERE evidence."content"->'rows'->position IS NOT NULL
+            ), '[]'::jsonb)
+          ) AS "content" FROM evidence`;
+        const versions = history.map(({ version, updatedAt, rowCount }) => ({ version, updatedAt, rowCount }));
+        const canEdit = !user.demo && ["EDITOR", "ADMIN", "OWNER"].includes(role);
+        return NextResponse.json({ dataset: { ...dataset, ...past, evidence }, versions, latest, version, canEdit,
+          page: { number: page, size, total } }, { headers: { "Cache-Control": "private, no-store" } });
+      }, { isolationLevel: "RepeatableRead" });
     }
     const dataset = await prisma.dataset.findFirst({ where: { id, spaceId: space.id }, include: { evidence: true } });
     if (!dataset) throw new ApiError(404, "Dataset not found");
@@ -110,15 +129,36 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({ ok: true, ...result });
   } catch (error) { return apiFailure(error); }
 }
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+
+type Context = { params: Promise<{ id: string }> };
+
+async function writer() {
+  const access = await workspaceAccess(true);
+  if (access.user.demo) throw new ApiError(403, "Demo is read-only / 演示空间只读");
+  return access;
+}
+
+export async function PUT(request: Request, context: Context) {
   try {
-    const { space, user } = await workspaceAccess(true);
+    const access = await writer();
     const { id } = await context.params;
-    const dataset = await prisma.dataset.findFirst({ where: { id, spaceId: space.id } });
-    if (!dataset) throw new ApiError(404, "Dataset not found");
-    await prisma.$transaction([prisma.analysis.updateMany({ where: { datasetId: id }, data: { datasetId: null } }), prisma.report.updateMany({ where: { datasetId: id }, data: { datasetId: null } }), prisma.dataset.delete({ where: { id } })]);
-    if (dataset.objectKey) await removeObject(dataset.objectKey);
-    await audit(user.id, space.id, "dataset.delete", { id, name: dataset.name });
+    const change = tableChange.parse(await request.json().catch(() => null));
+    return NextResponse.json(await reviseDataset(access, id, change, request.signal));
+  } catch (error) { return apiFailure(error); }
+}
+
+export async function DELETE(_request: Request, context: Context) {
+  try {
+    await trashDataset(await writer(), (await context.params).id);
+    return NextResponse.json({ ok: true });
+  } catch (error) { return apiFailure(error); }
+}
+
+export async function POST(request: Request, context: Context) {
+  try {
+    const access = await writer();
+    z.strictObject({ action: z.literal("restore") }).parse(await request.json().catch(() => null));
+    await restoreDataset(access, (await context.params).id);
     return NextResponse.json({ ok: true });
   } catch (error) { return apiFailure(error); }
 }

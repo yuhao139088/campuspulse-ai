@@ -1,0 +1,37 @@
+.box {
+  min-width: 0;
+  margin-block: 1rem;
+  padding: .75rem 1rem;
+  border: 1px solid rgb(135 160 180 / 32%);
+  border-radius: .8rem;
+  font-size: .9rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.box summary { cursor: pointer; font-weight: 600; line-height: 2.75rem; }
+.grid { display: grid; gap: .75rem; margin-block: .75rem; grid-template-columns: minmax(0, 1fr); }
+.box label { display: grid; min-width: 0; gap: .25rem; }
+.box input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  box-sizing: border-box;
+  border: 1px solid rgb(135 160 180 / 45%);
+  border-radius: .6rem;
+  padding: .5rem .6rem;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+.box :global(.rounded-select) { min-width: 0; width:100%; }
+.row, .box .row { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; min-height: 2.75rem; overflow-wrap: anywhere; }
+.row label { display: flex; align-items: center; gap: .4rem; min-height: 2.75rem; }
+.row input[type="checkbox"] { width: 1.1rem; height: 1.1rem; accent-color:var(--cyan); }
+.box button { min-height: 2.75rem; white-space: normal; }
+.reader { margin: auto; max-width: 48rem; padding: clamp(1rem,4vw,3rem); }
+.reader pre, .box pre { font: inherit; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.box pre { max-height: 18rem; overflow: auto; padding: .8rem; border-inline-start: .2rem solid #359b96; }
+@media (min-width: 48rem) {
+  .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+}
+@media print { .box, .row { display: none !important; } }

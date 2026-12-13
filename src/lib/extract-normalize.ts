@@ -23,9 +23,7 @@ function scalarCell(value: unknown): Cell {
 }
 
 function flattenRow(source: Record<string, unknown>, columns: string[]): Record<string, Cell> {
-  const row: Record<string, Cell> = {};
-  for (const column of columns) row[column] = scalarCell(source[column]);
-  return row;
+  return Object.fromEntries(columns.map((column) => [column, Object.hasOwn(source, column) ? scalarCell(source[column]) : null]));
 }
 
 function rowColumns(rows: Record<string, unknown>[]): string[] {

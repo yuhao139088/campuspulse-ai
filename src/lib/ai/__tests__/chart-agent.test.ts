@@ -31,7 +31,7 @@ describe("chart recommendation Agent", () => {
     expect(chart.values[chart.labels.indexOf("2026-10")]).toBe(621);
     const report = evidenceReport("签到复盘", "zh", { id: "analysis-1", prompt: "10 月签到总数", answer: result.answer, result, dataset: { id: "selected-dataset", name: "club-operations.csv" } });
     expect(report).toContain("| 2026-10 | attendance | 621 |");
-    expect(report).toContain("/datasets/selected-dataset?row=8#data-preview");
+    expect(report).toContain("/datasets/selected-dataset?version=1&row=8#data-preview");
     expect(report).toContain("/analysis?analysis=analysis-1");
   });
 

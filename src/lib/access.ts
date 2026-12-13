@@ -21,17 +21,17 @@ export async function currentUser() {
 
 export async function workspaceAccess(write = false, admin = false) {
   const user = await currentUser();
-  if (user.demo) return { user, space: { id: "demo-space", name: "演示空间", settings: null }, role: "OWNER" as const };
+  if (user.demo) return { user, space: { id: "demo-space", name: "演示空间", settings: null }, role: "OWNER" as const, membershipRole: "OWNER" as const };
   const cookieStore = await cookies();
   const requested = cookieStore.get("campuspulse-space")?.value;
   const space = requested ? await prisma.space.findUnique({ where: { id: requested } }) : await getPersonalSpace(user.id);
   if (!space) throw new ApiError(404, "Workspace not found");
-  if (user.globalRole === "ADMIN") return { user, space, role: "OWNER" as const };
   const membership = await prisma.membership.findUnique({ where: { userId_spaceId: { userId: user.id, spaceId: space.id } } });
+  if (user.globalRole === "ADMIN") return { user, space, role: "ADMIN" as const, membershipRole: membership?.role ?? null };
   if (!membership) throw new ApiError(403, "Workspace access denied");
   if (admin && !["OWNER", "ADMIN"].includes(membership.role)) throw new ApiError(403, "Admin role required");
   if (write && !["OWNER", "ADMIN", "EDITOR"].includes(membership.role)) throw new ApiError(403, "Read-only workspace");
-  return { user, space, role: membership.role };
+  return { user, space, role: membership.role, membershipRole: membership.role };
 }
 
 export async function audit(userId: string, spaceId: string, action: string, detail: Prisma.InputJsonValue = {}) {

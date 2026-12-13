@@ -248,6 +248,7 @@ model ModerationCase {
   content String @db.Text
   resumeKey String?
   resumeData String? @db.Text
+  decisionNote String?
   reviewerId String?
   reviewedAt DateTime?
   createdAt DateTime @default(now())

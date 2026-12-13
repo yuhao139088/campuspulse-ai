@@ -8,7 +8,7 @@ import { Notice, request, useResource, useText } from "./shared";
 type Status = "PENDING" | "APPROVED" | "REJECTED";
 type Entry = { id: string; stage: string; source: string; status: Status; spaceId: string; userId: string; createdAt: string; reviewerId: string | null; reviewedAt: string | null };
 type Detail = Entry & {
-  submitterName?: string; workspaceName?: string; reviewerName?: string;
+  decisionNote?: string; submitterName?: string; workspaceName?: string; reviewerName?: string;
   content: { type: "text"; text: string } | { type: "image" };
   attachment: { name: string; available: boolean } | null;
 };
@@ -18,6 +18,10 @@ export function ModerationQueue() {
   const { text, locale } = useText();
   const { ask, confirmation } = useActionDialog();
   const [status, setStatus] = useState<Status>("PENDING");
+  const [page, setPage] = useState(1);
+  const [stage, setStage] = useState("");
+  const [source, setSource] = useState("");
+  const [note, setNote] = useState("");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,7 +33,10 @@ export function ModerationQueue() {
   const selectedId = selected?.id;
   useEffect(() => { if (selectedId) heading.current?.focus(); }, [selectedId]);
   const endpoint = "/api/platform/moderation";
-  const queue = useResource<{ entries: Entry[] }>(endpoint + "?status=" + status);
+  const url = endpoint + "?" + new URLSearchParams({ status, page: String(page), stage, source });
+  const queue = useResource<{ entries: Entry[]; total: number; pages: number; page: number }>(url);
+  const list = queue.url === url ? queue.data : null;
+  function resetFilters() { setPage(1); setSelected(null); setNotice(""); setFailure(""); }
   const labels = { PENDING: text("待审核", "Pending"), APPROVED: text("已通过", "Approved"), REJECTED: text("已拒绝", "Rejected") };
   const sources: Record<string, string> = {
     ai: text("站点 AI", "Site AI"), gateway: text("第三方网关", "External gateway"),
@@ -39,14 +46,16 @@ export function ModerationQueue() {
     analysis_input: text("分析问题", "Analysis question"), analysis_output: text("分析结果", "Analysis result"),
     report_input: text("报告生成要求", "Report request"), report_output: text("生成的报告", "Generated report"), report_edit: text("报告编辑", "Report edit"),
     task_create: text("行动任务", "Action task"), task_completion: text("任务完成说明", "Task completion note"), reference_write: text("空间知识资料", "Workspace reference"),
-    image_upload: text("上传原图", "Image upload"), image_extraction: text("图片识别结果", "Extracted image text"), image_correction: text("图片数据校对", "Image data correction"),
+    report_schedule: text("定时配置", "Report schedule"), report_schedule_output: text("定时报告", "Scheduled report"),
+    report_export: text("报告导出", "Report export"), report_share: text("报告分享", "Report sharing"),
+    dataset_edit: text("数据修订", "Dataset edit"), image_upload: text("上传原图", "Image upload"), image_extraction: text("图片识别结果", "Extracted image text"), image_correction: text("图片数据校对", "Image data correction"),
   };
   const formatDate = (value: string) => new Date(value).toLocaleString(locale === "zh" ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" });
   const filePath = selected ? `${endpoint}?id=${encodeURIComponent(selected.id)}&file=` : "";
 
   async function lookup(id: string) {
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setBusy(true); setFailure(""); setNotice(""); setPreviewFailed(false); setSelected(null);
+    setBusy(true); setNote(""); setFailure(""); setNotice(""); setPreviewFailed(false); setSelected(null);
     try { const { entry } = await request<{ entry: Detail }>(endpoint + "?id=" + encodeURIComponent(id.trim())); setSelected(entry); }
     catch (error) { setFailure(error instanceof Error ? error.message : text("查询失败", "Lookup failed")); }
     finally { setBusy(false); }
@@ -60,8 +69,8 @@ export function ModerationQueue() {
       description: text("确认后将记录本次裁决，提交者可以查询结果。", "The decision will be recorded and visible to the submitter."),
       button: text("保存裁决", "Save decision"),
       run: async () => {
-        const result = await request<{ reviewedAt: string; reviewerName: string }>(endpoint, "PATCH", { id: entry.id, status: value });
-        setSelected({ ...entry, status: value, reviewedAt: result.reviewedAt, reviewerName: result.reviewerName });
+        const result = await request<{ reviewedAt: string; reviewerName: string }>(endpoint, "PATCH", { id: entry.id, status: value, ...(note.trim() ? { decisionNote: note.trim() } : {}) });
+        setSelected({ ...entry, status: value, decisionNote: note.trim(), reviewedAt: result.reviewedAt, reviewerName: result.reviewerName });
         setNotice(text("复核结果已保存", "Review decision saved"));
         await queue.refresh();
       },
@@ -69,21 +78,34 @@ export function ModerationQueue() {
   }
 
   return <section className="system-config-card">
-    <div className="system-section-heading"><h3>{text("人工复核", "Manual review")}</h3><p>{text("按编号定位待审内容，或查看最近 50 条记录。", "Find a case by number or view the latest 50 cases.")}</p></div>
+    <div className="system-section-heading"><h3>{text("人工复核", "Manual review")}</h3><p>{text("按编号查询，或按环节和来源筛选。待审记录按提交时间从早到晚排列。", "Search by case number or filter by stage and source. Pending cases appear oldest first.")}</p></div>
     <form className="moderation-search" onSubmit={(event) => { event.preventDefault(); void lookup(search); }}>
       <label className="system-field"><span>{text("审核编号", "Case number")}</span><input className="auth-input" value={search} maxLength={21} placeholder="CP-…" onChange={(event) => setSearch(event.target.value)}/></label>
       <button className="language-button" disabled={busy || !/^CP-[0-9A-F]{18}$/i.test(search.trim())}>{text("按编号查询", "Find case")}</button>
     </form>
     <Notice error={failure || queue.error} loading={busy || queue.loading}/>
     <div className="moderation-toolbar">
-      <RoundedSelect className="auth-input" aria-label={text("筛选审核状态", "Filter review status")} value={status} onChange={(event) => setStatus(event.target.value as Status)}>
+      <RoundedSelect className="auth-input" aria-label={text("筛选审核状态", "Filter review status")} disabled={busy} value={status} onChange={(event) => { resetFilters(); setStatus(event.target.value as Status); }}>
         {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </RoundedSelect>
-      <button className="language-button" disabled={queue.loading} onClick={() => void queue.refresh()}>{text("刷新队列", "Refresh queue")}</button>
+      <RoundedSelect className="auth-input" aria-label={text("筛选环节","Filter by stage")} disabled={busy} value={stage} onChange={e => {resetFilters(); setStage(e.target.value);}}>
+        <option value="">{text("全部环节","All stages")}</option>
+        {Object.entries(stages).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </RoundedSelect>
+      <RoundedSelect className="auth-input" aria-label={text("筛选来源","Filter by source")} disabled={busy} value={source} onChange={e => {resetFilters(); setSource(e.target.value);}}>
+        <option value="">{text("全部来源","All sources")}</option>
+        {Object.entries(sources).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </RoundedSelect>
+      <button className="language-button" disabled={queue.loading || busy} onClick={() => void queue.refresh()}>{text("刷新队列", "Refresh queue")}</button>
     </div>
-    {!queue.loading && queue.data?.entries.length === 0 && <p className="page-muted">{text("没有符合条件的审核记录。", "No matching cases.")}</p>}
+    {list && list.total > 0 && <div className="moderation-material-actions">
+      <span className="page-muted" role="status">{text("共 " + list.total + " 条", list.total + " cases")} · {list.page} / {list.pages}</span>
+      <button className="language-button" disabled={busy || queue.loading || list.page <= 1} onClick={() => {setSelected(null); setPage(list.page - 1);}}>{text("上一页","Previous")}</button>
+      <button className="language-button" disabled={busy || queue.loading || list.page >= list.pages} onClick={() => {setSelected(null); setPage(list.page + 1);}}>{text("下一页","Next")}</button>
+    </div>}
+    {!queue.loading && list?.entries.length === 0 && <p className="page-muted">{text("没有符合条件的审核记录。", "No matching cases.")}</p>}
     <div className="moderation-workbench">
-      {queue.data?.entries.length ? <ul className="moderation-cases" aria-label={text("审核记录", "Review cases")}>{queue.data.entries.map((entry) => <li key={entry.id}>
+      {list?.entries.length ? <ul className="moderation-cases" aria-label={text("审核记录", "Review cases")}>{list.entries.map((entry) => <li key={entry.id}>
         <button type="button" className="moderation-case" aria-current={selectedId === entry.id ? "true" : undefined} disabled={busy} onClick={() => void lookup(entry.id)}>
           <span><strong>{entry.id}</strong><small>{stages[entry.stage] ?? entry.stage} · {sources[entry.source] ?? entry.source}</small><small>{formatDate(entry.createdAt)}</small></span><ArrowRight size={16} aria-hidden="true"/>
         </button>
@@ -119,6 +141,10 @@ export function ModerationQueue() {
           </section>}
           {!selected.attachment && selected.stage.startsWith("image_") && <p className="page-muted">{text("这条记录缺少原始图片。", "This case has no source image.")}</p>}
         </div>
+        {selected.status === "PENDING" ? <label className="system-field">
+          <span>{text("复核意见（可选，提交人可见）", "Decision note (optional, visible to submitter)")}</span>
+          <textarea className="auth-input" rows={3} maxLength={400} value={note} onChange={event => setNote(event.target.value)} />
+        </label> : selected.decisionNote && <p className="notice-card">{selected.decisionNote}</p>}
         {notice && <p className="notice-card" role="status">{notice}</p>}
         {selected.status === "PENDING" && <div className="moderation-material-actions">
           <button className="send-button" disabled={busy} onClick={() => decide("APPROVED")}>{text("审核通过", "Approve")}</button>

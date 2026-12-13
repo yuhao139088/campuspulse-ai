@@ -4,6 +4,7 @@ export type DatasetProfile = {
   rowCount: number;
   columns: string[];
   missingCells: number;
+  invalidCells: number;
   numericColumns: string[];
   qualityScore: number;
 };
@@ -15,25 +16,96 @@ export type Anomaly = {
   reason: string;
 };
 
-export const numericValue = (value: DataRow[string]) => {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) return Number(value);
-  return null;
-};
+/** Percentages use Excel's fractional units. Never coerce blanks or malformed groups to zero. */
+export function numericValue(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value !== "string") return null;
+  let raw = value.trim();
+  if (!raw || raw.length > 128) return null;
+  raw = raw.replace(/，/g, ",").replace(/％/g, "%").replace(/−/g, "-");
+  const accounting = raw.startsWith("(") && raw.endsWith(")");
+  if (accounting) raw = raw.slice(1, -1).trim();
+  const match = /^(?:([+-])\s*)?(?:(¥|￥|\$|€|£|CNY|RMB|USD|EUR|GBP|人民币)\s*(?:([+-])\s*)?)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)([Ee][+-]?\d+)?\s*(%|元|CNY|RMB|USD|EUR|GBP)?$/i.exec(raw);
+  if (!match) return null;
+  const [, before, currency, after, digits, exponent, suffix] = match;
+  if ((before && after) || (accounting && (before || after))) return null;
+  if (currency && suffix && !(suffix === "元" && /^(¥|￥|CNY|RMB|人民币)$/i.test(currency))) return null;
+  const amount = Number(digits.replace(/,/g, "") + (exponent ?? ""));
+  if (!Number.isFinite(amount)) return null;
+  const signed = accounting || before === "-" || after === "-" ? -amount : amount;
+  return suffix === "%" ? signed / 100 : signed;
+}
 
-export function inspectDataset(rows: DataRow[]): DatasetProfile {
-  const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  const missingCells = rows.reduce((total, row) => total + columns.filter((column) => row[column] === null || row[column] === undefined || row[column] === "").length, 0);
-  const numericColumns = columns.filter((column) => rows.length > 0 && rows.filter((row) => numericValue(row[column]) !== null).length / rows.length >= 0.7);
-  const totalCells = Math.max(rows.length * columns.length, 1);
-  const qualityScore = Math.round((1 - missingCells / totalCells) * 100);
-  return { rowCount: rows.length, columns, missingCells, numericColumns, qualityScore };
+export type FieldType = "text" | "number" | "date";
+export type FieldIssue = { field: string; kind: "missing" | "invalid" | "outlier"; count: number; rows: number[] };
+
+export function profileFields(rows: DataRow[], columns: string[], overrides: Record<string, FieldType> = {}, diagnostics = false) {
+  const numericColumns: string[] = [];
+  const dateColumns: string[] = [];
+  const issues: FieldIssue[] = [];
+  let missingCells = 0, invalidCells = 0, outlierCells = 0;
+  for (const field of columns) {
+    const missing: number[] = [], badNumbers: number[] = [], badDates: number[] = [];
+    for (const [index, row] of rows.entries()) {
+      const cell = Object.hasOwn(row, field) ? row[field] : null;
+      if (cell == null || (typeof cell === "string" && !cell.trim())) missing.push(index + 1);
+      else {
+        if (numericValue(cell) === null) badNumbers.push(index + 1);
+        if (!isCalendarDate(cell)) badDates.push(index + 1);
+      }
+    }
+    const present = rows.length - missing.length;
+    const inferred = present && badNumbers.length / present <= 0.3 ? "number"
+      : present && badDates.length / present <= 0.3 ? "date" : "text";
+    const type = Object.hasOwn(overrides, field) ? overrides[field] : inferred;
+    if (type === "number") numericColumns.push(field);
+    if (type === "date") dateColumns.push(field);
+    const invalid = type === "number" ? badNumbers : type === "date" ? badDates : [];
+    missingCells += missing.length;
+    invalidCells += invalid.length;
+    if (diagnostics) {
+      const outliers = type === "number" ? detectAnomalies(rows, field).map((item) => item.rowIndex + 1) : [];
+      outlierCells += outliers.length;
+      for (const [kind, indices] of [["missing", missing], ["invalid", invalid], ["outlier", outliers]] as const) {
+        if (indices.length) issues.push({ field, kind, count: indices.length, rows: indices.slice(0, 5) });
+      }
+    }
+  }
+  const total = rows.length * columns.length;
+  const errors = missingCells + invalidCells;
+  const qualityScore = total ? Math.min(errors ? 99 : 100, Math.round(100 * (1 - errors / total))) : 0;
+  const profile: DatasetProfile = { rowCount: rows.length, columns, missingCells, invalidCells, numericColumns, qualityScore };
+  return { profile, issues, dateColumns, outlierCells };
+}
+
+export function isCalendarDate(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const text = value.trim();
+  const parts = /^(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?$/.exec(text)
+    ?? /^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2})(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?)?)?$/.exec(text);
+  if (!parts) return false;
+  const year = Number(parts[1]), month = Number(parts[2]), day = Number(parts[3] ?? 1);
+  return month >= 1 && month <= 12 && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function inspectDataset(rows: DataRow[], overrides: Record<string, FieldType> = {}): DatasetProfile {
+  const fields = new Set<string>();
+  for (const row of rows) for (const key of Object.keys(row)) fields.add(key);
+  return profileFields(rows, [...fields], overrides).profile;
 }
 
 export function aggregateMetrics(rows: DataRow[], metricColumn: string) {
-  const values = rows.map((row) => numericValue(row[metricColumn])).filter((value): value is number => value !== null);
-  const total = values.reduce((sum, value) => sum + value, 0);
-  return { metricColumn, count: values.length, total: Math.round(total * 100) / 100, average: values.length ? Math.round((total / values.length) * 100) / 100 : 0, min: values.length ? Math.min(...values) : 0, max: values.length ? Math.max(...values) : 0 };
+  let count = 0, total = 0, min = Infinity, max = -Infinity;
+  for (const row of rows) {
+    const value = numericValue(row[metricColumn]);
+    if (value === null) continue;
+    count++;
+    total += value;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return { metricColumn, count, total: Math.round(total * 100) / 100,
+    average: count ? Math.round((total / count) * 100) / 100 : 0, min: count ? min : 0, max: count ? max : 0 };
 }
 
 export function calculateRatio(rows: DataRow[], numeratorColumn: string, denominatorColumn: string, groupBy?: string, includeEvidence = false) {

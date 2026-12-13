@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ findAnalysis: vi.fn(), saveAnalysis: vi.fn(), 
 vi.mock("@/lib/prisma", () => {
   const transaction = { report: { create: mocks.saveReport }, reportVersion: { create: mocks.saveVersion }, dataset: { findFirst: mocks.findDataset, updateMany: mocks.updateDataset }, evidence: { update: mocks.updateEvidence } };
   return { prisma: {
-    analysis: { findFirst: mocks.findAnalysis, create: mocks.saveAnalysis }, actionTask: { create: mocks.saveTask }, workspaceReference: { findMany: mocks.references }, dataset: { findFirst: mocks.findDataset },
+    analysis: { findFirst: mocks.findAnalysis, create: mocks.saveAnalysis }, actionTask: { create: mocks.saveTask }, workspaceReference: { findMany: mocks.references }, dataset: { findFirst: mocks.findDataset, findMany: async () => [{ id: 'dataset-a', updatedAt: new Date(0) }] },
     $transaction: async (action: (client: typeof transaction) => unknown) => action(transaction),
   } };
 });

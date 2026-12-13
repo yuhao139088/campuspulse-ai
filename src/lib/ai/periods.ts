@@ -4,7 +4,7 @@ export type PeriodResult = ReturnType<typeof analyzePeriods>;
 
 export function monthKey(value: unknown) {
   if (typeof value !== "string") return null;
-  const match = /^(\d{4})(?:[-/]|年)(\d{1,2})(?:(?:[-/](\d{1,2}))(?:[T ].+)?|月(?:(\d{1,2})日)?)?$/.exec(value.trim());
+  const match = /^(\d{4})(?:[-/]|年)(\d{1,2})(?:(?:[-/](\d{1,2}))(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?)?|月(?:(\d{1,2})日)?)?$/.exec(value.trim());
   if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return null;
   const day = match[3] ?? match[4];
   if (day && (Number(day) < 1 || Number(day) > new Date(Date.UTC(Number(match[1]), Number(match[2]), 0)).getUTCDate())) return null;
@@ -33,13 +33,13 @@ export function analyzePeriods(rows: DataRow[], column: string, months: string[]
       if (!group) return [];
       const stats = metric ? aggregateMetrics(group.rows, metric) : null;
       const contribution = metric ? group.rowNumbers.filter((_, index) => numericValue(group.rows[index][metric]) !== null) : group.rowNumbers;
-      return [{ month, rowCount: group.rows.length, rowNumbers: contribution.slice(0, 100), numericCount: stats?.count ?? null, total: stats?.count ? stats.total : null, rowEvidenceVerified: true }];
+      return [{ month, rowCount: group.rows.length, rowNumbers: contribution, numericCount: stats?.count ?? null, total: stats?.count ? stats.total : null, rowEvidenceVerified: true }];
     }),
   };
 }
 
 export function periodRequest(prompt: string, rows: DataRow[], columns: string[], numericColumns: string[]) {
-  const dateColumns = columns.filter((column) => /^(?:month|date|period|月份|日期|活动日期|年月|统计月份)$/i.test(column.trim()));
+  const dateColumns = columns.filter(isDateField);
   const namedColumns = dateColumns.filter((column) => mentionsField(prompt, column));
   const choices = namedColumns.length ? namedColumns : dateColumns;
   if (choices.length !== 1) return null;
@@ -70,7 +70,11 @@ export function periodRequest(prompt: string, rows: DataRow[], columns: string[]
   return { column, months, metric, simpleTotal: months.length === 1 && Boolean(metric) && totalRequested && (directChineseTotal || directEnglishTotal) };
 }
 
-function mentionsField(prompt: string, field: string) {
+export function mentionsField(prompt: string, field: string) {
   return /[\u3400-\u9fff]/.test(field) ? prompt.includes(field)
     : new RegExp(`(?:^|[^a-z0-9_])${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9_])`, "i").test(prompt);
+}
+
+export function isDateField(column: string) {
+  return /(?:month|date|period|月份|日期|年月|时间|^月$)$/i.test(column.trim());
 }

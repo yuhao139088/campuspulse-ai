@@ -71,7 +71,7 @@ export function RoundedSelect({ children, className, displayValue, ...props }: S
   }, [open, options.length]);
 
   useEffect(() => {
-    if (open && focused >= 0) document.getElementById(`${id}-option-${focused}`)?.scrollIntoView({ block: "nearest" });
+    if (open && focused >= 0) document.getElementById(`${id}-option-${focused}`)?.scrollIntoView?.({ block: "nearest" });
   }, [open, focused, id]);
 
   return <div className="rounded-select">

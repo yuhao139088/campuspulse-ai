@@ -52,3 +52,20 @@ SMTP、短信、AI、OAuth 与人机验证凭据只由服务器环境或加密�
 数据库和对象文件必须一致备份；环境密钥按独立权限策略保存。恢复前先在隔离环境检查备份，并在维护窗口执行。验证数据库、文件对象、会话密钥及应用版本相互兼容后再恢复服务。
 
 更多配置见认证说明、安全说明与 Nginx 配置示例。
+
+## 0.6.0 升级与定时服务
+
+先备份应用目录、数据库、配置与对象存储。按顺序执行 Prisma 迁移，确认 DatasetRevision、DatasetTrash、ReportSchedule、ReportShare、AiMeter 和审核备注字段存在。部分表由 SQL 迁移管理，勿用 db push 替代。旧运行版本回滚时保留新增表。
+
+使用仓库中 Linux 脚本前，核对安装路径、服务账号、数据库名、存储和 3100 端口与本机一致。以下命令假定在项目目录执行，并使用具备管理权限的账号。
+
+```sh
+install -m 700 tools/campuspulse-objects.cjs /usr/local/sbin/campuspulse-objects.cjs
+install -m 700 tools/campuspulse-backup.sh /usr/local/sbin/campuspulse-backup
+install -m 700 tools/campuspulse-monitor.sh /usr/local/sbin/campuspulse-monitor
+install -m 700 tools/campuspulse-reports.sh /usr/local/sbin/campuspulse-reports
+```
+
+- 备份读取当前版本的 Node 依赖与受保护配置，导出 PostgreSQL 和对象桶。核对对象大小、校验值、活跃数据及回收站引用。仅完整成功的快照含 VERIFIED 标记，自动轮换只针对已验证且超过保留期的时间目录。定期另存异地副本并试恢复。
+- 每五分钟运行监控脚本，检查站点和最近 26 小时备份。告警写入系统日志，可用 `journalctl -t campuspulse` 查看。
+- 调度需在受保护的应用环境文件中配置独立随机 REPORT_CRON_SECRET，至少 32 字符。重启后每五分钟由系统计划任务执行 campuspulse-reports。脚本只访问本机服务，禁止把密钥放入命令参数、前端或版本库。每批最多处理十个计划。

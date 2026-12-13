@@ -18,8 +18,12 @@ const schemas = {
   moderation: moderationSchema,
   site: z.object({ name: z.string().trim().min(2).max(60), description: z.string().max(300), announcement: z.string().max(500), supportEmail: z.union([z.string().email(), z.literal("")]), defaultLocale: z.enum(["zh", "en"]) }).strict(),
   authentication: z.object({ registrationEnabled: z.boolean(), passwordLogin: z.boolean(), phoneLogin: z.boolean(), emailVerification: z.boolean(), totpAllowed: z.boolean(), smsEnabled: z.boolean(), smtpHost: z.string().regex(/^[a-zA-Z0-9.-]+$/).min(3).max(253), smtpPort: z.number().int().min(1).max(65535), smtpSecure: z.boolean(), smtpUser: z.string().max(254), smtpFrom: z.string().email(), smtpPassword: z.string().max(300).optional(), smsProvider: z.enum(["gateway", "ihuyi", "aliyun"]).default("gateway"), smsAccount: z.string().max(100).default(""), smsUrl: z.union([serviceUrl, z.literal("")]), smsToken: z.string().max(500).optional(), smsTemplate: z.string().max(120), smsSign: z.string().max(80), smsScheme: z.string().regex(/^[A-Za-z0-9_-]{1,11}$/).default("CampusPulse"), smsTemplateChange: z.string().regex(/^\d+$/).max(120).default("100002"), smsTemplateReset: z.string().regex(/^\d+$/).max(120).default("100003"), smsTemplateBind: z.string().regex(/^\d+$/).max(120).default("100004"), smsTemplateVerify: z.string().regex(/^\d+$/).max(120).default("100005"), githubEnabled: z.boolean(), githubClientId: z.string().max(100).default(""), githubClientSecret: z.string().max(300).optional() }).strict(),
-  ai: z.object({ enabled: z.boolean(), baseUrl: serviceUrl, model: z.string().min(1).max(150), visionModel: z.string().min(1).max(150), apiKey: z.string().max(500).optional(), timeout: z.number().int().min(15).max(180) }).strict(),
-  uploads: z.object({ maxMb: z.number().int().min(1).max(20), maxRows: z.number().int().min(10).max(20000), maxColumns: z.number().int().min(1).max(150), imagesEnabled: z.boolean() }).strict(),
+  ai: z.object({
+    fallbackModel: z.string().trim().max(150).optional(), fallbackVision: z.string().trim().max(150).optional(),
+    dailyCalls: z.number().int().min(0).max(1000000).optional(),
+    inputPrice: z.number().min(0).max(1000000).optional(), outputPrice: z.number().min(0).max(1000000).optional(),
+    enabled: z.boolean(), baseUrl: serviceUrl, model: z.string().min(1).max(150), visionModel: z.string().min(1).max(150), apiKey: z.string().max(500).optional(), timeout: z.number().int().min(15).max(180) }).strict(),
+  uploads: z.object({ datasetLimit: z.number().int().min(0).max(100000).optional(), maxMb: z.number().int().min(1).max(20), maxRows: z.number().int().min(10).max(20000), maxColumns: z.number().int().min(1).max(150), imagesEnabled: z.boolean() }).strict(),
   captcha: z.object({ enabled: z.boolean(), normalAppId: z.number().int().positive().max(2147483647), invisibleAppId: z.number().int().positive().max(2147483647), normalSecret: z.string().max(300).optional(), invisibleSecret: z.string().max(300).optional(), secretId: z.string().max(300).optional(), secretKey: z.string().max(300).optional() }).strict(),
 };
 export async function GET() {
@@ -46,6 +50,11 @@ export async function PUT(request: Request) {
         if (existing?.value && typeof existing.value === "object" && !Array.isArray(existing.value) && field in existing.value) saved[field as keyof typeof saved] = existing.value[field] as never;
         else delete saved[field as keyof typeof saved];
       }
+    }
+    if (body.section === "ai" && !value.apiKey) {
+      const previous = (await aiConfig()).baseUrl;
+      if (previous && new URL(previous).origin !== new URL(String(value.baseUrl)).origin)
+        throw new ApiError(400, "Enter the key for the new host / 切换服务域名时请重新填写对应密钥");
     }
     if (body.section === "moderation" && typeof existing?.value === "object" && existing.value && !Array.isArray(existing.value) &&
       existing.value.endpoint !== value.endpoint && !value.moderationToken) delete saved.moderationToken;

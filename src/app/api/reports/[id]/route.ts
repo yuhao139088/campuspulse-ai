@@ -1,3 +1,4 @@
+import { reportView } from "@/lib/reports/view";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
@@ -6,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { reviewContent } from "@/lib/security/moderation";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
-  try { const { space } = await workspaceAccess(); const { id } = await context.params; const report = await prisma.report.findFirst({ where: { id, spaceId: space.id } }); if (!report) throw new ApiError(404, "Report not found"); const versions = await prisma.reportVersion.findMany({ where: { reportId: id }, orderBy: { number: "desc" } }); return NextResponse.json({ report, versions }); }
+  try { const { space } = await workspaceAccess(); const { id } = await context.params; const report = await prisma.report.findFirst({ where: { id, spaceId: space.id } }); if (!report) throw new ApiError(404, "Report not found"); const versions = await prisma.reportVersion.findMany({ where: { reportId: id }, orderBy: { number: "desc" } }); return NextResponse.json({ report: reportView(report), versions: versions.map(reportView) }); }
   catch (error) { return apiFailure(error); }
 }
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -19,7 +20,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     const version = await prisma.reportVersion.findFirst({ where: { reportId: id }, orderBy: { number: "desc" } });
     const updated = await prisma.$transaction([prisma.report.update({ where: { id }, data: { title: data.title, content } }), prisma.reportVersion.create({ data: { reportId: id, number: (version?.number ?? 0) + 1, content } })]);
     await audit(user.id, space.id, "report.edit", { id });
-    return NextResponse.json({ report: updated[0] });
+    return NextResponse.json({ report: reportView(updated[0]) });
   } catch (error) { return apiFailure(error); }
 }
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {

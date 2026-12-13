@@ -39,7 +39,7 @@ test("reviewing an image unlocks analysis using the corrected cells", async ({ p
       await route.fulfill({ json: { ok: true } });
       return;
     }
-    await route.fulfill({ json: { dataset: {
+    await route.fulfill({ json: { canEdit: true, version: 1, latest: 1, versions: [], dataset: {
       id: "review-fixture", name: "签到截图", sourceType: "IMAGE", status: reviewed ? "READY" : "PROCESSING", rowCount: 2, columnCount: 1, healthScore: 100,
       evidence: [{ kind: "OCR", content: { columns: ["签到人数"], rows: reviewed ? [{ 签到人数: 27 }, { 签到人数: 13 }] : [{ 签到人数: 21 }, { 签到人数: 3 }], ocr: { text: "签到人数 27", model: "fixture" } } }],
     } } });
@@ -49,7 +49,7 @@ test("reviewing an image unlocks analysis using the corrected cells", async ({ p
   await expect(page.getByRole("link", { name: "分析此数据集" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "第 1 行 签到人数" }).fill("27");
   await page.getByRole("button", { name: "移除行" }).nth(1).click();
-  const confirmation = page.getByRole("dialog", { name: "移除识别记录" });
+  const confirmation = page.getByRole("dialog", { name: "移除记录" });
   await expect(confirmation.getByRole("button", { name: "取消" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(confirmation).toHaveCount(0);

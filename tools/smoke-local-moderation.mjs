@@ -87,10 +87,19 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
       [`/analysis?analysis=${analysisId}`, ".analysis-source-link"], [`/canvas?dataset=${datasetId}`, ".chart-recommendations"],
       [`/reports?report=${reportId}`, ".prose-report"], ["/settings", ".account-security"], ["/admin", ".admin-tabs"],
     ];
-    for (const [path, content] of pages) {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => {
+      if (message.type() === "error" && /hydration|duplicate|same key|NaN|TypeError/i.test(message.text())) errors.push(message.text());
+    });
+    await page.goto(appUrl + "/dashboard");
+    for (const locale of ["en", "zh"]) for (const theme of ["dark", "light"]) for (const [path, content] of pages) {
       await page.setViewportSize({ width: 320, height: 900 });
+      await page.evaluate(lang => localStorage.setItem("campuspulse.locale", lang), locale);
       await page.goto(appUrl + path);
+      await expect(page.locator("html")).toHaveAttribute("lang", locale === "en" ? "en" : "zh-CN");
       await expect(page.locator(content).first()).toBeVisible();
+      await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
       for (const width of [320, 390, 768, 1440, 2549]) {
         await page.setViewportSize({ width, height: 900 });
         const layout = await page.evaluate(async () => {
@@ -103,6 +112,23 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
           const overflowing = [...document.querySelectorAll(".content, .content *")].filter((child) => child.getBoundingClientRect().right > innerWidth + 1 && !child.closest(".data-table-wrap, .system-console-nav")).map((child) => `${child.getAttribute("class") || child.tagName} ${Math.round(child.getBoundingClientRect().right)}`).slice(0, 12);
           return { width: document.documentElement.scrollWidth, viewport: innerWidth, overlap, overflowing };
         });
+        if (process.env.CAMPUSPULSE_PREVIEWS && [390,1440].includes(width)) {
+          const name = (locale === "en" ? "-en" : "") + (theme === "light" ? "-light" : "") + path.split("?")[0].replaceAll("/", "-");
+          await page.screenshot({path: process.env.CAMPUSPULSE_PREVIEWS + "/" + width + name + ".png"});
+        }
+        const search = page.locator('[aria-keyshortcuts*="Control+k"]');
+        if (await search.isVisible()) assert.ok((await search.boundingBox()).height <= 60, "Search too tall on " + path + " at " + width);
+        if (path === "/dashboard") {
+          const guide = page.locator('[aria-controls="workspace-steps"]');
+          await expect(guide).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+          if (await guide.getAttribute("aria-expanded") === "false") await guide.click();
+          await expect(page.locator("#workspace-steps a")).toHaveCount(3);
+          if (process.env.CAMPUSPULSE_PREVIEWS && [320,390,1440].includes(width)) {
+            await guide.evaluate(el => el.scrollIntoView({block: "center"}));
+            await page.screenshot({path: process.env.CAMPUSPULSE_PREVIEWS + "/" + width + (locale === "en" ? "-en-" : "-") + theme + "-guide.png"});
+          }
+          await page.mouse.move(0,0);
+        }
         assert.ok(layout.width <= width + 1, `${path} overflows at ${width}px (${layout.width}px, viewport ${layout.viewport}px, ${layout.overflowing.join(", ")})`);
         assert.deepEqual(layout.overlap, [], `${path} has overlapping controls at ${width}px`);
         if (content === ".analysis-source-link") {
@@ -111,17 +137,18 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
         }
         if (content.startsWith("#data-preview")) {
           const heading = page.locator(".data-preview-heading");
-          await expect(heading.getByRole("button", { name: "刷新数据" })).toBeVisible();
+          await expect(heading.getByRole("button", { name: locale === "en" ? "Refresh data" : "刷新数据" })).toBeVisible();
           const gap = await heading.evaluate((element) => element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().bottom);
           assert.ok(gap >= 15, `Refresh needs space above the data table at ${width}px`);
         }
       }
       if (content.startsWith("#data-preview")) {
         const reload = page.waitForResponse((response) => response.url().endsWith(`/api/datasets/${datasetId}?page=1`) && response.ok());
-        await page.getByRole("button", { name: "刷新数据" }).click();
+        await page.getByRole("button", { name: locale === "en" ? "Refresh data" : "刷新数据" }).click();
         await reload;
       }
     }
+    assert.deepEqual(errors, []);
     await page.setViewportSize({ width: 390, height: 900 });
     await page.goto(appUrl + "/dashboard");
     const row = page.locator(".workspace-task").filter({ hasText: offlinePrompt });
@@ -138,10 +165,11 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
     await sheetDialog.getByRole("combobox", { name: "Excel 工作表" }).click();
     await sheetDialog.getByRole("option", { name: "签到", exact: true }).click();
     await sheetDialog.getByRole("button", { name: "导入所选工作表" }).click();
+    await page.getByRole("button", { name: "确认导入" }).click();
     await page.getByRole("link", { name: /多工作表样例/ }).click();
     await expect(page.getByText("Excel 工作表 · 签到")).toBeVisible();
     await expect(page.getByRole("cell", { name: "43", exact: true })).toBeVisible();
-    console.log("Passed eight populated workspace layouts at 320, 390, 768, 1440 and 2549 px, including task assignment, the analysis source gap and data refresh.");
+    console.log("Passed eight populated workspace layouts in Chinese and English, light and dark themes at 320, 390, 768, 1440 and 2549 px, including task assignment, the analysis source gap and data refresh.");
   } finally { await closeWorkspacePage(page); }
 }
 
@@ -182,7 +210,7 @@ try {
   await cp(".next/static", ".next/standalone/.next/static", { recursive: true });
   app = spawn(process.execPath, [".next/standalone/server.js"], { env: {
     ...process.env, DATABASE_URL: `postgresql://test:test@${socket.getServerConn()}/test`, DEMO_AUTH_ENABLED: "false",
-    NEXTAUTH_SECRET: secret, NEXTAUTH_URL: appUrl, HOSTNAME: "127.0.0.1", PORT: String(appPort),
+    REPORT_CRON_SECRET: secret + "-scheduler", NEXTAUTH_SECRET: secret, NEXTAUTH_URL: appUrl, HOSTNAME: "127.0.0.1", PORT: String(appPort),
     CARBON_AI_BASE_URL: `http://127.0.0.1:${provider.address().port}`, CARBON_AI_API_KEY: "fixture", CARBON_AI_MODEL: "fixture",
     CARBON_AI_VISION_MODEL: "fixture-vision", S3_ENDPOINT: `http://127.0.0.1:${provider.address().port}`, S3_BUCKET: "fixtures",
     S3_ACCESS_KEY: "fixture-storage", S3_SECRET_KEY: "fixture-storage-secret",
@@ -215,13 +243,19 @@ try {
   await checked(await call(adminId, "/api/platform/config", { section: "moderation", value: settings }, "PUT"), 200);
   await checked(await call(adminId, "/api/platform/config", { action: "moderation_test" }), 200);
   const title = "FIXTURE_FOR_MANUAL_REVIEW";
+  await checked(await call(userId, "/api/platform/usage"), 403);
+  await checked(await call(userId, "/api/platform/moderation?page=2"), 403);
+  await checked(await call(adminId, "/api/platform/moderation?page=0"), 400);
   const held = await checked(await call(userId, "/api/tasks", { title }), 409).json();
   const id = held.error.match(/CP-[0-9A-F]{18}/)?.[0];
   assert.ok(id);
   await checked(await call(userId, "/api/platform/moderation?id=" + id), 403);
   assert.equal((await checked(await call(userId, "/api/moderation/status?id=" + id), 200).json()).status, "PENDING");
   assert.equal((await checked(await call(adminId, "/api/platform/moderation?id=" + id), 200).json()).entry.content.text, title);
-  await checked(await call(adminId, "/api/platform/moderation", { id, status: "APPROVED" }, "PATCH"), 200);
+  await checked(await call(adminId, "/api/platform/moderation", { id, status: "APPROVED", decisionNote: "Checked." }, "PATCH"), 200);
+  assert.equal((await checked(await call(userId, "/api/moderation/status?id=" + id), 200).json()).decisionNote,"Checked.");
+  const usage = await checked(await call(adminId,"/api/platform/usage"),200).json();
+  assert.ok(usage.rows.some(row => row.calls > 0 && row.responses > 0));
   await checked(await call(adminId, "/api/platform/moderation", { id, status: "REJECTED" }, "PATCH"), 409);
   await checked(await call(userId, "/api/tasks", { title }), 201);
   assert.equal((await db.query('SELECT COUNT(*)::int AS count FROM "ActionTask"')).rows[0].count, 1);
@@ -258,7 +292,11 @@ try {
   assert.ok(!JSON.stringify(chartFields).includes('"rows"'));
   const seriesUrl = `/api/canvas/series?dataset=${datasetId}&type=line&category=month&metric=attendance&aggregation=sum&month=1`;
   const series = await checked(await call(userId, seriesUrl), 200).json();
-  assert.deepEqual(series, { datasetId, labels: ["2026-10"], values: [1711], groups: 1, rowCount: 58 });
+  assert.equal(series.datasetId, datasetId);
+  assert.deepEqual(series.labels, ["2026-10"]);
+  assert.deepEqual(series.values, [1711]);
+  assert.equal(series.groups, 1);
+  assert.equal(series.rowCount, 58);
   await checked(await call(adminId, seriesUrl), 404);
   const sheetForm = () => {
     const form = new FormData();
@@ -280,7 +318,22 @@ try {
       await adminPage.goto(appUrl + "/settings");
       await adminPage.getByRole("combobox", { name: "当前空间" }).click();
       await expect(adminPage.getByRole("option", { name: /社团测试空间（非本人空间） · 系统管理员/ })).toBeVisible();
-      await expect(adminPage.getByRole("option", { name: "个人空间 · OWNER" })).toBeVisible();
+      await expect(adminPage.getByRole("option", { name: "个人空间 · 所有者" })).toBeVisible();
+      await adminPage.goto(appUrl + "/admin");
+      await adminPage.getByRole("button", { name: "平台管理" }).click();
+      await adminPage.getByRole("button", { name: "内容审核", exact: true }).click();
+      await adminPage.getByRole("combobox", { name: "筛选审核状态" }).click();
+      await adminPage.getByRole("option", { name: "已通过" }).click();
+      await adminPage.locator(".moderation-case").first().click();
+      await expect(adminPage.locator(".moderation-detail")).toBeVisible();
+      for (const width of [320, 390, 768, 1440, 2549]) {
+        await adminPage.setViewportSize({ width, height: 900 });
+        await adminPage.locator(".moderation-detail").evaluate(el => el.scrollIntoView());
+        assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "Review overflow at " + width);
+        if (process.env.CAMPUSPULSE_PREVIEWS && [390, 1440].includes(width)) {
+          await adminPage.screenshot({ path: process.env.CAMPUSPULSE_PREVIEWS + "/" + width + "-review.png" });
+        }
+      }
     } finally { await closeWorkspacePage(adminPage); }
     const page = await workspacePage(browser);
     try {
@@ -315,7 +368,7 @@ try {
   assert.match(report.markdown, /1711/);
   const direct = await checked(await call(userId, "/api/reports", { title: "直接生成签到报告", datasetId, prompt: "10 月签到总数是多少？", locale: "zh" }), 201).json();
   assert.match(direct.markdown, /\| 2026-10 \| attendance \| 1711 \|/);
-  assert.match(direct.markdown, /row=1#data-preview/);
+  assert.match(direct.markdown, /version=1&row=1#data-preview/);
   assert.doesNotMatch(direct.markdown, /\/analysis\?analysis=/);
   const markdown = await checked(await call(userId, "/api/reports/export", { title: direct.report.title, markdown: direct.markdown, format: "markdown" }), 200);
   assert.equal(await markdown.text(), direct.markdown);
@@ -329,6 +382,37 @@ try {
     try { await checkWorkspaceLayout(browser, analysis.id, report.report.id); }
     finally { await browser.close(); }
   }
+
+  const shareUrl = "/api/reports/" + direct.report.id + "/share";
+  const { preview } = await checked(await call(userId, shareUrl), 200).json();
+  checked(await call("fixture-assignee", shareUrl, undefined, "GET", "fixture-space"), 403);
+  const share = await checked(await call(userId, shareUrl, { days: 1, confirmed: preview }), 200).json();
+  const read = () => fetch(appUrl + "/shared-report/read", { method: "POST", headers: { Authorization: "Bearer " + share.path.split("#")[1] } });
+  assert.equal(await checked(await read(), 200).text(), preview);
+  checked(await call(userId, shareUrl, undefined, "DELETE"), 200);
+  checked(await read(), 404);
+
+  const schedulePath = "/api/reports/schedules";
+  const config = { title: "月度报告", date: "month", metric: "attendance", locale: "zh", cadence: "monthly" };
+  const job = await checked(await call(userId, schedulePath, { datasetId, config }), 201).json();
+  await db.query(`UPDATE "ReportSchedule" SET "nextRun" = '2020-11-01T00:00:00Z' WHERE id=$1`, [job.id]);
+  checked(await call(userId, "/api/datasets/" + datasetId, undefined, "DELETE"), 409);
+  const runner = appUrl + "/internal/report-runs";
+  checked(await fetch(runner, { method: "POST" }), 401);
+  const runJob = () => fetch(runner, { method: "POST", headers: { Authorization: "Bearer " + secret + "-scheduler" } });
+  assert.equal((await checked(await runJob(), 200).json()).created, 1);
+  checked(await call(userId, schedulePath, { id: job.id }, "DELETE"), 200);
+  assert.equal((await checked(await runJob(), 200).json()).due, 0);
+  console.log("Passed share permissions, access, revocation, scheduling, execution and cancellation.");
+  const tableUrl = "/api/datasets/" + datasetId;
+  const edit = { action: "edit", version: 1, removed: [0] };
+  checked(await call(userId, tableUrl, edit, "PUT"), 200);
+  const history = await checked(await call(userId, tableUrl + "?page=1&version=1"), 200).json();
+  const latest = await checked(await call(userId, tableUrl + "?page=1"), 200).json();
+  assert.equal(history.dataset.evidence[0].content.rows[0].attendance, 1);
+  assert.equal(latest.dataset.evidence[0].content.rows[0].attendance, 2);
+  assert.equal(latest.version, 2);
+  checked(await call(userId, tableUrl, edit, "PUT"), 409);
 
   const image = await readFile("data/test-materials/07-ocr-workshop.png");
   async function uploadImage() {

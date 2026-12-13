@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     const query = new URL(request.url).searchParams;
     const id = query.get("id");
     if (id) {
-      const entry = await prisma.moderationCase.findUnique({ where: { id: number.parse(id) }, select: { ...metadata, content: true } });
+      const entry = await prisma.moderationCase.findUnique({ where: { id: number.parse(id) }, select: { ...metadata, decisionNote: true, content: true } });
       if (!entry) throw new ApiError(404, "Review case not found / 未找到该审核编号");
       const { content, ...details } = entry;
       const material = JSON.parse(decryptSecret(content)) as Material;
@@ -63,21 +63,32 @@ export async function GET(request: Request) {
       } }, options);
     }
     const status = statuses.parse(query.get("status") ?? "PENDING");
-    const entries = await prisma.moderationCase.findMany({ where: { status }, orderBy: { createdAt: "desc" }, take: 50, select: metadata });
-    return NextResponse.json({ entries }, options);
+    const page = z.coerce.number().int().min(1).max(1000000).parse(query.get("page") ?? 1);
+    const stage = z.string().regex(/^[a-z_]{1,64}$/).optional().parse(query.get("stage") || undefined);
+    const source = z.enum(["ai", "gateway", "ai_unavailable", "gateway_unavailable"]).optional().parse(query.get("source") || undefined);
+    const where = { status, stage, source };
+    const pageSize = 20;
+    const total = await prisma.moderationCase.count({ where });
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    const current = Math.min(page, pages);
+    const entries = await prisma.moderationCase.findMany({
+      where, orderBy: [{ createdAt: status === "PENDING" ? "asc" : "desc" }, { id: "asc" }],
+      skip: (current - 1) * pageSize, take: pageSize, select: metadata,
+    });
+    return NextResponse.json({ entries, total, page: current, pages }, options);
   } catch (error) { return apiFailure(error); }
 }
 
 export async function PATCH(request: Request) {
   try {
     const admin = await platformAccess();
-    const { id, status } = z.object({ id: number, status: z.enum(["APPROVED", "REJECTED"]) }).parse(await request.json());
+    const { id, status, decisionNote } = z.object({ id: number, decisionNote: z.string().trim().max(400).optional(), status: z.enum(["APPROVED", "REJECTED"]) }).parse(await request.json());
     const entry = await prisma.moderationCase.findUnique({ where: { id }, select: { spaceId: true } });
     if (!entry) throw new ApiError(404, "Review case not found / 未找到该审核编号");
     const reviewedAt = new Date();
     const updated = await prisma.moderationCase.updateMany({
       where: { id, status: "PENDING" },
-      data: { status, reviewerId: admin.id, reviewedAt, ...(status === "REJECTED" ? { resumeData: null } : {}) },
+      data: { status, decisionNote: decisionNote || null, reviewerId: admin.id, reviewedAt, ...(status === "REJECTED" ? { resumeData: null } : {}) },
     });
     if (!updated.count) throw new ApiError(409, "This case has already been decided / 该编号已完成复核，请刷新");
     await audit(admin.id, entry.spaceId, "platform.moderation.decision", { id, status });

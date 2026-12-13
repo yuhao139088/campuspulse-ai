@@ -6,8 +6,8 @@ import { randomBytes } from "node:crypto";
 
 export async function GET() {
   try {
-    const { space, user, role } = await workspaceAccess(false, true);
-    if (user.demo) return NextResponse.json({ members: [], logs: [], datasets: [], invitations: [], settings: {}, role });
+    const { space, user, membershipRole } = await workspaceAccess(false, true);
+    if (user.demo) return NextResponse.json({ members: [], logs: [], datasets: [], invitations: [], settings: {}, role: membershipRole });
     const [members, logs, datasets, invitations, analyses, reports] = await Promise.all([
       prisma.membership.findMany({ where: { spaceId: space.id }, include: { user: { select: { id: true, name: true, email: true, disabled: true } } } }),
       prisma.auditLog.findMany({ where: { spaceId: space.id }, orderBy: { createdAt: "desc" }, take: 100 }),
@@ -16,7 +16,7 @@ export async function GET() {
       prisma.analysis.count({ where: { dataset: { spaceId: space.id } } }),
       prisma.report.count({ where: { spaceId: space.id } }),
     ]);
-    return NextResponse.json({ members, logs, datasets, invitations, analyses, reports, settings: space.settings ?? {}, role, userId: user.id, platformAdmin: user.globalRole === "ADMIN" });
+    return NextResponse.json({ members, logs, datasets, invitations, analyses, reports, settings: space.settings ?? {}, role: membershipRole ?? "PLATFORM_ADMIN", userId: user.id, platformAdmin: user.globalRole === "ADMIN" });
   } catch (error) { return apiFailure(error); }
 }
 

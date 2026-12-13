@@ -43,8 +43,8 @@ function ModerationStatus({ id }: { id: string }) {
   async function check() {
     setBusy(true);
     try {
-      const { status } = await request<{ status: "PENDING" | "APPROVED" | "REJECTED" }>(`/api/moderation/status?id=${encodeURIComponent(id)}`);
-      setStatus({ PENDING: text("管理员尚未复核。", "Awaiting administrator review."), APPROVED: text("审核已通过，请重试原操作。", "Approved. Retry the original operation."), REJECTED: text("审核未通过，请修改后重试。", "Rejected. Revise the content before retrying.") }[status]);
+      const { status, decisionNote } = await request<{ decisionNote?: string; status: "PENDING" | "APPROVED" | "REJECTED" }>(`/api/moderation/status?id=${encodeURIComponent(id)}`);
+      setStatus({ PENDING: text("管理员尚未复核。", "Awaiting administrator review."), APPROVED: text("审核已通过，请重试原操作。", "Approved. Retry the original operation."), REJECTED: text("审核未通过，请修改后重试。", "Rejected. Revise the content before retrying.") }[status] + (decisionNote ? " · " + decisionNote : ""));
     } catch { setStatus(text("暂时无法查询该编号。", "Could not check this case.")); }
     finally { setBusy(false); }
   }

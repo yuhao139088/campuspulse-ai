@@ -1,3 +1,4 @@
+import { comparisonSchema, type Comparison } from "./comparison-types";
 import type { PeriodResult } from "./periods";
 
 export type AnalysisAnomaly = {
@@ -7,9 +8,13 @@ export type AnalysisAnomaly = {
 };
 
 export type VerifiedAnomaly = { column: string; rowNumber: number; value: number; zScore: number; threshold: number };
-export type VerifiedFigure = { kind: "aggregate" | "ratio"; fields: string[]; group?: string; values: number[]; rowNumbers: number[]; count: number };
+export type VerifiedFigure = { kind: "aggregate" | "ratio"; fields: string[]; group?: string; values: number[]; rowNumbers: number[]; count: number; rechecked?: boolean };
 
 export type AnalysisResult = {
+  sourceVersions?: Record<string,number>;
+  comparisons?: Comparison[];
+  parentAnalysisId?: string;
+  periodsRechecked?: boolean;
   verifiedAnomalies?: VerifiedAnomaly[];
   verifiedFigures?: VerifiedFigure[];
   guarded?: boolean;
@@ -96,14 +101,21 @@ export function normalizeAnalysisResult(value: unknown): AnalysisResult {
   }) : [];
 
   return {
+    ...(input.sourceVersions ? { sourceVersions: Object.fromEntries(Object.entries(record(input.sourceVersions)).filter((pair): pair is [string,number] => typeof pair[1] === "number" && Number.isSafeInteger(pair[1]) && pair[1] > 0)) } : {}),
+    ...(Array.isArray(input.comparisons) ? { comparisons: input.comparisons.slice(0, 3).flatMap(item => {
+      const parsed = comparisonSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    }) } : {}),
+    parentAnalysisId: text(input.parentAnalysisId),
+    periodsRechecked: input.periodsRechecked === true,
     ...(Array.isArray(input.verifiedFigures) ? { verifiedFigures: input.verifiedFigures.slice(0, 60).flatMap((item): VerifiedFigure[] => {
       const figure = record(item);
       const fields = texts(figure.fields);
       const values = Array.isArray(figure.values) ? figure.values.filter((value): value is number => number(value) !== undefined) : [];
       const count = number(figure.count);
       if (count === undefined || (figure.kind !== "aggregate" && figure.kind !== "ratio") || (figure.kind === "aggregate" ? fields.length !== 1 || values.length !== 4 : fields.length !== 2 || values.length !== 3)) return [];
-      const rowNumbers = Array.isArray(figure.rowNumbers) ? figure.rowNumbers.filter((value): value is number => Number.isSafeInteger(value) && value > 0).slice(0, 100) : [];
-      return [{ kind: figure.kind, fields, values, count, rowNumbers, group: text(figure.group) }];
+      const rowNumbers = Array.isArray(figure.rowNumbers) ? figure.rowNumbers.filter((value): value is number => Number.isSafeInteger(value) && value > 0) : [];
+      return [{ kind: figure.kind, fields, values, count, rowNumbers, rechecked: figure.rechecked === true, group: text(figure.group) }];
     }) } : {}),
     guarded: input.guarded === true,
     partial: input.partial === true,

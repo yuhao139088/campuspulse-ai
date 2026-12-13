@@ -1,0 +1,41 @@
+.controls, .selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block: .5rem;
+}
+.controls > :is(a,button), .selection label, .source summary, .picker summary {
+  min-height: 2.75rem;
+  align-content: center;
+  overflow-wrap: anywhere;
+}
+.selection label { display: flex; gap: .5rem; align-items: center; cursor: pointer; }
+.selection { max-height: 14rem; overflow-y: auto; align-items: start; }
+.selection input { accent-color: #238f8b; width: 1.125rem; height: 1.125rem; flex: none; }
+.picker, .rows, .comparison {
+  font-size: .9rem;
+  line-height: 1.6;
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.picker summary, .source summary { cursor: pointer; }
+.sources { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; }
+.source {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid rgba(108,157,171,.4);
+  border-radius: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.source a { text-decoration: underline; text-underline-offset: .2em; }
+.source details { border-top: 1px solid rgba(108,157,171,.25); margin-block: .5rem; }
+.source small { font-size: .875rem; }
+.month { display: inline-flex; align-items: center; gap: .5rem; width: calc(100% - 1.5rem); flex-wrap: wrap; }
+.track { flex: 1; background: rgba(108,157,171,.16); border-radius: .4rem; overflow: hidden; }
+.track span { display: block; height: .45rem; background: #299f9b; }
+@media (min-width: 48rem) {
+  .sources { grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); }
+  .selection label { flex: 1 1 14rem; }
+}

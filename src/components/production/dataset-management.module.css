@@ -1,0 +1,45 @@
+.box {
+  min-width: 0;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+.controls, .entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .625rem;
+  align-items: center;
+  margin-block: .75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.controls :global(.rounded-select) {
+  flex: 0 1 19rem;
+  font-size: 1rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.entry {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-block-start: .75rem;
+}
+.entry > div { min-width: 0; }
+.controls :is(button, a), .entry button, .preview :is(button, input) {
+  min-height: 2.75rem;
+  max-width: 100%;
+  justify-content: center;
+}
+.controls strong { color: var(--cyan); }
+.preview { min-width: 0; }
+.preview :global(.data-table-wrap) {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.preview input { min-width: 9rem; font-size: 1rem; }
+.preview tr[aria-current="true"] { background-color: color-mix(in srgb, var(--cyan) 12%, transparent); }
+@media (min-width: 48rem) {
+  .controls :global(.rounded-select) { width: auto; font-size: .875rem; }
+  .preview input { font-size: .875rem; }
+}

@@ -6,5 +6,11 @@ export function qualitativeAnalysis(value: string) {
 
 const sensitiveColumn = /姓名|手机|电话|邮箱|邮件地址|学号|工号|证件|身份证|住址|家庭地址|联系(?:人|方式)|账号|密码|(?:^|[^a-z])(?:id|name|email|phone|mobile|address|password|token|student[ _-]?id|student[ _-]?number)(?:$|[^a-z])/i;
 export function modelColumns(columns: string[]) {
-  return columns.filter((column) => !sensitiveColumn.test(column));
+  return columns.filter((column) => column.length <= 80 && !sensitiveColumn.test(column.normalize("NFKC")));
+}
+
+export function boundedToolOutput(value: unknown, budget = 2400) {
+  const json = JSON.stringify(value, (key, item) => key === "rowNumbers" ? undefined : item);
+  if (json.length <= budget) return json;
+  return JSON.stringify({ truncated: true, preview: json.slice(0, Math.floor(budget / 2)) });
 }
