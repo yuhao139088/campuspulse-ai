@@ -57,8 +57,8 @@ const provider = createServer(async (request, response) => {
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) } }] }));
 });
 
-async function workspacePage(browser, accountId = userId) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+async function workspacePage(browser, accountId = userId, hasTouch = false) {
+  const page = await browser.newPage({ hasTouch, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   await page.context().addCookies([{ name: "next-auth.session-token", value: await token(accountId), url: appUrl }]);
   // PGlite multiplexes one PostgreSQL session, so serialize the browser's API requests.
   let pending = Promise.resolve();
@@ -80,7 +80,7 @@ async function closeWorkspacePage(page) {
 }
 
 async function checkWorkspaceLayout(browser, analysisId, reportId) {
-  const page = await workspacePage(browser);
+  const page = await workspacePage(browser, userId, true);
   try {
     const pages = [
       ["/dashboard", ".workspace-task"], ["/datasets", ".dataset-card"], [`/datasets/${datasetId}`, "#data-preview table tbody tr"],
@@ -140,6 +140,23 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
           await page.keyboard.press("ArrowUp");
           await expect(field).toBeFocused();
           await page.keyboard.press("Escape");
+          await expect(field).toBeHidden();
+          await search.click();
+          await field.fill("abc");
+          const box = await page.locator("dialog[open]").boundingBox();
+          await page.mouse.click(box.x + box.width / 2, box.y + 5);
+          await expect(field).toHaveValue("abc");
+          await field.hover();
+          await page.mouse.down();
+          await page.mouse.move(4, 4);
+          await page.mouse.up();
+          await expect(field).toBeVisible();
+          if (width < 768) await page.touchscreen.tap(4, 4);
+          else await page.mouse.click(4, 4);
+          await expect(field).toBeHidden();
+          await search.click();
+          await expect(field).toHaveValue("");
+          await page.locator("dialog[open] button").click();
           await expect(field).toBeHidden();
           const guide = page.locator('[aria-controls="workspace-steps"]');
           await expect(guide).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

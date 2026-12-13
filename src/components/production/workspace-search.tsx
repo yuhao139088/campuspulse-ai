@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { ArrowUpRight, Search, X } from "lucide-react";
 import type { Locale } from "@/lib/locale";
 import styles from "./workspace.module.css";
@@ -12,9 +12,17 @@ function target({ kind, id }: Hit) {
   return { dataset: "/datasets/" + key, analysis: "/analysis?analysis=" + key, report: "/reports?report=" + key, task: "/dashboard?task=" + key + "#tasks" }[kind];
 }
 
+// Backdrop clicks target the dialog itself, as do clicks on its inner padding.
+function onBackdrop(event: MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false;
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+
 export function WorkspaceSearch({ locale, canEdit, space }: { locale: Locale; canEdit: boolean; space?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const pressedOutside = useRef(false);
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ query: string; hits: Hit[]; error?: boolean } | null>(null);
   const term = query.trim();
@@ -66,7 +74,13 @@ export function WorkspaceSearch({ locale, canEdit, space }: { locale: Locale; ca
     <button type="button" className={styles.search} onClick={open} aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" aria-label={title}>
       <Search size={17} aria-hidden="true"/>{title}<kbd>Ctrl / ⌘ K</kbd>
     </button>
-    <dialog ref={dialog} className={styles.dialog} aria-label={title} onClose={() => { setQuery(""); setResult(null); }}
+    <dialog ref={dialog} className={styles.dialog} aria-label={title} onClose={() => { pressedOutside.current = false; setQuery(""); setResult(null); }}
+      onPointerDown={event => { pressedOutside.current = event.isPrimary && event.button === 0 && onBackdrop(event); }}
+      onPointerCancel={() => { pressedOutside.current = false; }}
+      onClick={event => {
+        if (pressedOutside.current && onBackdrop(event)) event.currentTarget.close();
+        pressedOutside.current = false;
+      }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape") {
