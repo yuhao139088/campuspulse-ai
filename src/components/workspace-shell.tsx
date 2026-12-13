@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { signOut } from "next-auth/react";
 import { BarChart3, FileBarChart, FolderKanban, Languages, LayoutDashboard, LogOut, Settings2, Sparkles, Users, WandSparkles } from "lucide-react";
 import { useAppLocale } from "@/lib/locale";
@@ -19,50 +19,25 @@ const pageCopy = {
   en: { "/settings": ["System settings", "Manage personal preferences, workspace defaults and AI service connections."], "/dashboard": ["Overview", "Turn campus operations data into the next best action."], "/datasets": ["Data spaces", "Manage structured data and image evidence with traceable conclusions."], "/analysis": ["AI analysis", "Give an operational question to the Agent and receive an auditable answer."], "/canvas": ["Chart canvas", "Compose AI-recommended charts into a shareable data story."], "/reports": ["Reports", "Create bilingual reports your team can review and act on."], "/admin": ["Admin space", "Manage members, data assets, AI usage and workspace security policies."] },
 } as const;
 
-type SessionUser = { name?: string | null; email?: string | null };
-type AuthState = "loading" | "authenticated" | "unauthenticated";
+const AccountName = createContext("");
+
+export function WorkspaceIdentity({ name, children }: { name: string; children: ReactNode }) {
+  return <AccountName.Provider value={name}>{children}</AccountName.Provider>;
+}
 
 export function WorkspaceShell({ active, title, subtitle, children, production = false }: { active: string; title: string; subtitle: string; children: ReactNode; production?: boolean }) {
   const site = useSiteSettings();
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [authState, setAuthState] = useState<AuthState>("loading");
   const [locale, setLocale] = useAppLocale();
-
-  useEffect(() => {
-    let alive = true;
-    async function loadSession() {
-      try {
-        const response = await fetch("/api/auth/session", { cache: "no-store", credentials: "same-origin" });
-        const data = await response.json();
-        if (!alive) return;
-        setUser(data?.user ?? null);
-        setAuthState(data?.user ? "authenticated" : "unauthenticated");
-      } catch {
-        if (alive) {
-          setUser(null);
-          setAuthState("unauthenticated");
-        }
-      }
-    }
-    void loadSession();
-    return () => { alive = false; };
-  }, []);
-
-
+  const name = useContext(AccountName);
   const { data, error } = useResource<Spaces>("/api/spaces");
   const space = data?.spaces.find((item) => item.id === data.active);
   const platform = data?.user.globalRole === "ADMIN";
   const admin = platform || space?.role === "OWNER" || space?.role === "ADMIN";
   const canEdit = admin || space?.role === "EDITOR";
   const zh = locale === "zh";
-  const displayName = user?.name || user?.email?.split("@")[0] || (zh ? "我的账号" : "My account");
+  const displayName = name || (zh ? "我的账号" : "My account");
   const copy = production && title ? [title, subtitle] : pageCopy[locale][active as keyof typeof pageCopy.zh] ?? [title, subtitle];
   const items = navigation[locale].filter(([, href]) => href !== "/admin" || admin);
-  const authAction = authState === "loading"
-    ? <span className="language-button auth-loading" aria-live="polite">{zh ? "同步中…" : "Syncing…"}</span>
-    : user
-      ? <button className="language-button" onClick={() => void signOut({ callbackUrl: "/" })}><LogOut size={13} />{zh ? "退出登录" : "Sign out"}</button>
-      : <a href={`/login?callbackUrl=${encodeURIComponent(active)}`} className="language-button">{zh ? "切换账号" : "Switch account"}</a>;
 
   return <main className={production ? "app-shell production-workspace" : "app-shell"}>
     <aside className="sidebar">
@@ -76,10 +51,10 @@ export function WorkspaceShell({ active, title, subtitle, children, production =
         {!admin && <a className={`nav-item ${active === "/settings" ? "active" : ""}`} href="/settings" aria-current={active === "/settings" ? "page" : undefined}><Settings2 size={18}/><span>{zh ? "系统设置" : "Settings"}</span></a>}
       </nav>
       <div className="sidebar-foot">
-        <a href="/settings" className="user-chip">
-          <div className="avatar">{displayName.slice(0, 1)}</div>
-          <div><div className="user-name">{displayName}</div><div className="user-role">{zh ? "系统设置" : "Settings"}</div></div>
-          <Settings2 size={14}/>
+        <a href="/settings" className="user-chip" aria-current={active === "/settings" ? "page" : undefined}>
+          <div className="avatar" aria-hidden="true">{Array.from(displayName)[0]}</div>
+          <div><div className="user-name" title={displayName}>{displayName}</div><div className="user-role">{zh ? "系统设置" : "Settings"}</div></div>
+          <Settings2 size={18} aria-hidden="true"/>
         </a>
       </div>
     </aside>
@@ -89,7 +64,7 @@ export function WorkspaceShell({ active, title, subtitle, children, production =
         <div><div className="eyebrow">{zh ? "校园数据工作空间" : "Campus data workspace"}</div><h1>{copy[0]}</h1><div className="intro">{copy[1]}</div></div>
         <div className="top-actions">
           <a href="/" className="language-button">{zh ? "产品首页" : "Product home"}</a>
-          {authAction}
+          <button className="language-button" onClick={() => void signOut({ callbackUrl: "/" })}><LogOut size={13} />{zh ? "退出登录" : "Sign out"}</button>
           {admin && <a href="/settings" className="language-button mobile-settings" aria-label={zh ? "系统设置" : "Settings"}><Settings2 size={17}/></a>}
           <button className="language-button" onClick={() => setLocale(zh ? "en" : "zh")}><Languages size={14} />{zh ? "EN" : "中"}</button>
         </div>

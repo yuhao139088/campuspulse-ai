@@ -79,6 +79,14 @@ async function closeWorkspacePage(page) {
   await page.close();
 }
 
+async function checkAccount(page, path, expected) {
+  // Fixture tokens deliberately carry an old name. Both HTML and hydrated UI must use the database name.
+  const response = await page.goto(appUrl + path);
+  const html = await response.text();
+  assert.equal(html.match(/class="user-name"[^>]*>([^<]*)</)?.[1], expected, "Initial account on " + path);
+  await expect(page.locator(".user-chip .user-name")).toHaveText(expected);
+}
+
 async function checkWorkspaceLayout(browser, analysisId, reportId) {
   const page = await workspacePage(browser, userId, true);
   try {
@@ -92,19 +100,26 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
     page.on("console", message => {
       if (message.type() === "error" && /hydration|duplicate|same key|NaN|TypeError/i.test(message.text())) errors.push(message.text());
     });
-    await page.goto(appUrl + "/dashboard");
+    await checkAccount(page, "/datasets/trash", "审核测试成员");
     for (const locale of ["en", "zh"]) for (const theme of ["dark", "light"]) for (const [path, content] of pages) {
       await page.setViewportSize({ width: 320, height: 900 });
       await page.evaluate(lang => localStorage.setItem("campuspulse.locale", lang), locale);
-      await page.goto(appUrl + path);
+      await checkAccount(page, path, "审核测试成员");
       await expect(page.locator("html")).toHaveAttribute("lang", locale === "en" ? "en" : "zh-CN");
       await expect(page.locator(content).first()).toBeVisible();
+      await expect(page.locator(".user-chip .user-name")).toHaveText("审核测试成员");
       await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
       for (const width of [320, 390, 768, 1440, 2549]) {
         await page.setViewportSize({ width, height: 900 });
         const layout = await page.evaluate(async () => {
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const overlap = [];
+          const chip = document.querySelector(".user-chip");
+          if (chip.offsetWidth) {
+            const bounds = chip.getBoundingClientRect();
+            const icon = chip.querySelector("svg").getBoundingClientRect();
+            if (Math.abs(icon.right - bounds.right) > 1 || Math.abs(icon.top + icon.height / 2 - bounds.top - bounds.height / 2) > 1) overlap.push("settings alignment");
+          }
           for (const group of document.querySelectorAll(".page-toolbar, .detail-actions, .data-preview-heading, .result-header, .report-downloads, .admin-tabs, .system-config-actions, .top-actions, .security-block-actions")) {
             const items = [...group.children].filter((child) => child.getClientRects().length).map((child) => child.getBoundingClientRect());
             if (items.some((a, index) => items.slice(index + 1).some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1))) overlap.push(group.className);
@@ -115,6 +130,9 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
         if (process.env.CAMPUSPULSE_PREVIEWS && [390,1440].includes(width)) {
           const name = (locale === "en" ? "-en" : "") + (theme === "light" ? "-light" : "") + path.split("?")[0].replaceAll("/", "-");
           await page.screenshot({path: process.env.CAMPUSPULSE_PREVIEWS + "/" + width + name + ".png"});
+          if (width === 1440 && path === "/dashboard") {
+            await page.locator(".sidebar-foot").screenshot({path: process.env.CAMPUSPULSE_PREVIEWS + "/account" + name + ".png"});
+          }
         }
         const search = page.locator('[aria-keyshortcuts*="Control+k"]');
         if (await search.isVisible()) assert.ok((await search.boundingBox()).height <= 60, "Search too tall on " + path + " at " + width);
@@ -354,11 +372,33 @@ try {
     const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL });
     const adminPage = await workspacePage(browser, adminId);
     try {
-      await adminPage.goto(appUrl + "/settings");
+      await checkAccount(adminPage, "/settings", "审核测试管理员");
+      await adminPage.setViewportSize({ width: 1024, height: 420 });
+      const chip = adminPage.locator(".user-chip");
+      await expect(adminPage.getByRole("combobox", { name: "当前空间" })).toBeEnabled();
+      const geometry = await chip.evaluate(el => {
+        const icon = el.querySelector("svg");
+        const label = el.querySelector(".user-name");
+        const before = icon.getBoundingClientRect();
+        const original = label.textContent;
+        try {
+          label.textContent = "长昵称".repeat(18);
+          const after = icon.getBoundingClientRect();
+          return {
+            aligned: before.width > 0 && before.x === after.x && before.y === after.y,
+            truncated: label.scrollWidth > label.clientWidth && getComputedStyle(label).textOverflow === "ellipsis",
+            separated: el.getBoundingClientRect().top > document.querySelector(".nav-list").getBoundingClientRect().bottom,
+          };
+        } finally {
+          label.textContent = original;
+        }
+      });
+      assert.deepEqual(geometry, { aligned: true, truncated: true, separated: true });
+      await adminPage.setViewportSize({ width: 390, height: 844 });
       await adminPage.getByRole("combobox", { name: "当前空间" }).click();
       await expect(adminPage.getByRole("option", { name: /社团测试空间（非本人空间） · 系统管理员/ })).toBeVisible();
       await expect(adminPage.getByRole("option", { name: "个人空间 · 所有者" })).toBeVisible();
-      await adminPage.goto(appUrl + "/admin");
+      await checkAccount(adminPage, "/admin", "审核测试管理员");
       await adminPage.getByRole("button", { name: "平台管理" }).click();
       await adminPage.getByRole("button", { name: "内容审核", exact: true }).click();
       await adminPage.getByRole("combobox", { name: "筛选审核状态" }).click();
@@ -373,7 +413,12 @@ try {
           await adminPage.screenshot({ path: process.env.CAMPUSPULSE_PREVIEWS + "/" + width + "-review.png" });
         }
       }
-    } finally { await closeWorkspacePage(adminPage); }
+    } catch (error) {
+      await browser.close();
+      throw error;
+    } finally {
+      if (!adminPage.isClosed()) await closeWorkspacePage(adminPage);
+    }
     const page = await workspacePage(browser);
     try {
       await page.goto(appUrl + `/analysis?dataset=${datasetId}`);

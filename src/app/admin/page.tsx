@@ -1,11 +1,7 @@
-import { getServerSession } from "next-auth";
-import { redirect } from "next/navigation";
-import { authOptions } from "@/lib/auth";
+import WorkspacePage from "@/components/workspace-page";
 import Demo from "@/components/demo/admin";
 import Production from "@/components/production/admin";
 
-export default async function Page() {
-  const session = await getServerSession(authOptions);
-  if (!session?.user) redirect("/login?callbackUrl=%2Fadmin");
-  return session.user.id === "demo-user" && process.env.DEMO_AUTH_ENABLED === "true" ? <Demo/> : <Production/>;
+export default function Page() {
+  return <WorkspacePage path="/admin" demo={<Demo/>}><Production/></WorkspacePage>;
 }

@@ -36,8 +36,16 @@ button { cursor: pointer; }
 .nav-item { color: #93a8bc; display: flex; align-items: center; gap: 11px; width: 100%; border: 1px solid transparent; border-radius: 12px; padding: 10px 11px; background: transparent; font-size: 12px; text-align: left; transition: .2s ease; }
 .nav-item:hover { color: #e8f4ff; background: rgba(255,255,255,.04); }
 .nav-item.active { color: #eafffc; background: linear-gradient(90deg, rgba(77,225,212,.13), rgba(121,168,255,.08)); border-color: rgba(77,225,212,.18); box-shadow: inset 3px 0 0 var(--cyan); }
-.sidebar-foot { position: absolute; bottom: 22px; left: 17px; right: 17px; padding: 13px; border: 1px solid var(--line); border-radius: 15px; background: rgba(12, 29, 48, .65); }
-.user-chip { display: flex; gap: 9px; align-items: center; }
+.sidebar-foot { padding: 13px; border: 1px solid var(--line); border-radius: 15px; background: rgba(12, 29, 48, .65); }
+@media (min-width: 761px) {
+  .sidebar { display: flex; flex-direction: column; padding-bottom: 22px; }
+  .sidebar .nav-list { min-height: 0; margin-bottom: 16px; overflow-y: auto; scrollbar-width: thin; }
+  .sidebar-foot { flex: none; margin-top: auto; }
+}
+.user-chip { display: grid; grid-template-columns: 29px minmax(0, 1fr) 18px; gap: 10px; align-items: center; line-height: 1.45; }
+.user-chip > svg { justify-self: end; color: var(--muted); }
+.user-chip:is(:hover, :focus-visible, [aria-current="page"]) > svg { color: var(--cyan); }
+.user-chip .user-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .avatar { width: 29px; height: 29px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(135deg, #7aa6ff, #9f8eff); color: #fff; font-size: 11px; font-weight: 700; }
 .user-name { font-size: 11px; font-weight: 650; }
 .user-role { color: #7890a4; font-size: 10px; margin-top: 2px; }
@@ -358,7 +366,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
  .production-workspace .brand-mark, .production-workspace .nav-item svg, .production-workspace .language-button svg { flex-shrink:0; }
  .production-workspace .nav-item { min-height:2.75rem; font-size:.875rem; }
  .production-workspace .nav-item span { min-width:0; }
- .production-workspace .sidebar-foot .user-name { font-size:.85rem; overflow-wrap:anywhere; }
+ .production-workspace .sidebar-foot .user-name { font-size:.85rem; }
  .production-workspace .sidebar-foot .user-role { font-size:.7rem; }
  .production-workspace .topbar { flex-wrap:wrap; gap:1.5rem; align-items:flex-start; margin-bottom:2rem; }
  .production-workspace .topbar > div:first-child { flex:1 1 24rem; min-width:0; }

@@ -111,8 +111,10 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user?.id) { token.sub = user.id; token.authVersion = user.authVersion ?? 0; }
       else if (token.sub && !(token.sub === "demo-user" && demoAuthEnabled)) {
-        const account = await prisma.user.findUnique({ where: { id: token.sub }, select: { disabled: true, authVersion: true } });
+        const account = await prisma.user.findUnique({ where: { id: token.sub }, select: { disabled: true, authVersion: true, name: true, email: true } });
         if (!account || account.disabled || account.authVersion !== (token.authVersion ?? 0)) return {};
+        token.name = account.name;
+        token.email = account.email;
       }
       return token;
     },
