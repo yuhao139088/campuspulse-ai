@@ -119,6 +119,28 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
         const search = page.locator('[aria-keyshortcuts*="Control+k"]');
         if (await search.isVisible()) assert.ok((await search.boundingBox()).height <= 60, "Search too tall on " + path + " at " + width);
         if (path === "/dashboard") {
+          if (width < 768) await search.click();
+          else await page.keyboard.press("Control+k");
+          const field = page.getByRole("searchbox");
+          await expect(field).toBeFocused();
+          await field.click();
+          const frame = field.locator("..");
+          await expect(field).toHaveCSS("outline-style", "none");
+          await expect(frame).toHaveCSS("border-radius", "11px");
+          await expect(frame).not.toHaveCSS("box-shadow", "none");
+          assert.ok(await frame.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+          if (process.env.CAMPUSPULSE_PREVIEWS && [320,390,1440].includes(width)) {
+            await page.locator("dialog[open]").screenshot({
+              path: process.env.CAMPUSPULSE_PREVIEWS + "/" + width + "-" + locale + "-" + theme + "-search.png",
+            });
+          }
+          await field.press("ArrowDown");
+          await expect(page.locator("dialog[open] a").first()).toBeFocused();
+          await expect(frame).toHaveCSS("box-shadow", "none");
+          await page.keyboard.press("ArrowUp");
+          await expect(field).toBeFocused();
+          await page.keyboard.press("Escape");
+          await expect(field).toBeHidden();
           const guide = page.locator('[aria-controls="workspace-steps"]');
           await expect(guide).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
           if (await guide.getAttribute("aria-expanded") === "false") await guide.click();

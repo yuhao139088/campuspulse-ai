@@ -90,7 +90,8 @@ export function WorkspaceSearch({ locale, canEdit, space }: { locale: Locale; ca
         <Search size={18} aria-hidden="true"/>
         <input ref={input} type="search" maxLength={100} value={query} aria-label={title}
           onChange={(event) => { setQuery(event.target.value); if (event.target.value.trim() !== term) setResult(null); }}
-          placeholder={text("数据集、分析、报告或任务", "Datasets, analyses, reports or tasks")}/>
+          title={text("数据集、分析、报告或任务", "Datasets, analyses, reports or tasks")}
+          placeholder={text("搜索当前空间", "Search workspace")}/>
         <button type="button" onClick={() => dialog.current?.close()} aria-label={text("关闭搜索", "Close search")}><X size={20}/></button>
       </div>
       <p>{space || text("当前空间", "Current workspace")} · {term ? text("每类最多显示 6 条", "Up to 6 per category") : text("快捷操作", "Quick actions")}</p>

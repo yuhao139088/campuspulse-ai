@@ -61,8 +61,31 @@
 }
 .dialog::backdrop { background: #020d1bbb; backdrop-filter: blur(5px); }
 .dialog p { padding: .75rem .5rem; font-size: .875rem; overflow-wrap: anywhere; color: var(--muted); }
-.searchBox { border-bottom: 1px solid var(--line); padding-inline-start: .5rem; }
-.searchBox input { min-width: 0; flex: 1; font-size: 1rem; min-height: 3rem; }
+.searchBox {
+  padding-inline: .75rem .2rem;
+  gap: .5rem;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--background);
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+.searchBox input {
+  min-width: 0;
+  flex: 1;
+  font-size: 1rem;
+  min-height: 3rem;
+  padding: 0;
+  caret-color: var(--cyan);
+}
+.searchBox:has(input:focus) {
+  border-color: color-mix(in srgb, var(--cyan) 65%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cyan) 10%, transparent);
+}
+.searchBox:has(input:focus) input { outline: none; }
+.searchBox button:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3px; }
+@media (forced-colors: active) {
+  .searchBox:has(input:focus) { outline: 2px solid Highlight; }
+}
 .searchBox button { display: grid; place-items: center; min-width: 2.75rem; min-height: 2.75rem; }
 .results { max-height: 55dvh; overflow-y: auto; overscroll-behavior: contain; }
 .results a, .guide a {
