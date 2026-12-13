@@ -19,21 +19,21 @@ const pageCopy = {
   en: { "/settings": ["System settings", "Manage personal preferences, workspace defaults and AI service connections."], "/dashboard": ["Overview", "Turn campus operations data into the next best action."], "/datasets": ["Data spaces", "Manage structured data and image evidence with traceable conclusions."], "/analysis": ["AI analysis", "Give an operational question to the Agent and receive an auditable answer."], "/canvas": ["Chart canvas", "Compose AI-recommended charts into a shareable data story."], "/reports": ["Reports", "Create bilingual reports your team can review and act on."], "/admin": ["Admin space", "Manage members, data assets, AI usage and workspace security policies."] },
 } as const;
 
-const AccountName = createContext("");
+const Account = createContext({ name: "", admin: false });
 
-export function WorkspaceIdentity({ name, children }: { name: string; children: ReactNode }) {
-  return <AccountName.Provider value={name}>{children}</AccountName.Provider>;
+export function WorkspaceIdentity({ name, admin, children }: { name: string; admin: boolean; children: ReactNode }) {
+  return <Account.Provider value={{ name, admin }}>{children}</Account.Provider>;
 }
 
 export function WorkspaceShell({ active, title, subtitle, children, production = false }: { active: string; title: string; subtitle: string; children: ReactNode; production?: boolean }) {
   const site = useSiteSettings();
   const [locale, setLocale] = useAppLocale();
-  const name = useContext(AccountName);
+  const { name, admin: initialAdmin } = useContext(Account);
   const { data, error } = useResource<Spaces>("/api/spaces");
   const space = data?.spaces.find((item) => item.id === data.active);
   const platform = data?.user.globalRole === "ADMIN";
-  const admin = platform || space?.role === "OWNER" || space?.role === "ADMIN";
-  const canEdit = admin || space?.role === "EDITOR";
+  const admin = data ? platform || space?.role === "OWNER" || space?.role === "ADMIN" : initialAdmin;
+  const canEdit = !!data && (admin || space?.role === "EDITOR");
   const zh = locale === "zh";
   const displayName = name || (zh ? "我的账号" : "My account");
   const copy = production && title ? [title, subtitle] : pageCopy[locale][active as keyof typeof pageCopy.zh] ?? [title, subtitle];

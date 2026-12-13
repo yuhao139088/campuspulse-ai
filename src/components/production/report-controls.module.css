@@ -1,14 +1,45 @@
 .box {
   min-width: 0;
-  margin-block: 1rem;
-  padding: .75rem 1rem;
+  margin: 0;
+  padding: .25rem .9rem;
   border: 1px solid rgb(135 160 180 / 32%);
   border-radius: .8rem;
   font-size: .9rem;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.box summary { cursor: pointer; font-weight: 600; line-height: 2.75rem; }
+.box summary { cursor: pointer; font-weight: 600; line-height: 1.5; padding: .7rem 0; }
+.box summary::marker { color: var(--muted); }
+.box[open] { padding-bottom: 1rem; }
+.box[open] summary { margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
+.box p { margin: .75rem 0; }
+.editor { min-width: 0; container-type: inline-size; }
+.options { display: grid; gap: .75rem; align-items: stretch; }
+.options > a { justify-self: start; grid-column: 1 / -1; }
+.documentBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.25rem;
+  margin: 1.5rem 0 1rem;
+}
+.documentBar h2 { font-size: 1.12rem; margin: 0; }
+@container (min-width: 40rem) {
+  .options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .options > .box:only-of-type, .options > .box[open] { grid-column: 1 / -1; }
+  .options:has(.box[open]) { grid-template-columns: minmax(0, 1fr); }
+}
+.shareActions { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; margin-top: 1rem; }
+.shareActions label { flex: 0 1 12rem; }
+.shareActions > button { flex: 0 1 auto; max-width: 100%; }
+.box .shareActions button { margin: 0; min-height: 2.75rem; }
+@container (max-width: 30rem) {
+  .shareActions label, .shareActions > button { flex-basis: 100%; }
+}
+
 .grid { display: grid; gap: .75rem; margin-block: .75rem; grid-template-columns: minmax(0, 1fr); }
 .box label { display: grid; min-width: 0; gap: .25rem; }
 .box input:not([type="checkbox"]) {
@@ -28,10 +59,36 @@
 .row label { display: flex; align-items: center; gap: .4rem; min-height: 2.75rem; }
 .row input[type="checkbox"] { width: 1.1rem; height: 1.1rem; accent-color:var(--cyan); }
 .box button { min-height: 2.75rem; white-space: normal; }
-.reader { margin: auto; max-width: 48rem; padding: clamp(1rem,4vw,3rem); }
-.reader pre, .box pre { font: inherit; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
-.box pre { max-height: 18rem; overflow: auto; padding: .8rem; border-inline-start: .2rem solid #359b96; }
+.reader { margin: auto; max-width: 56rem; padding: clamp(1rem,4vw,3rem); }
+.kicker { font-size: .85rem; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1.5rem; }
+.preview { max-height: min(26rem, 50dvh); padding: 1rem; overflow: auto; border-radius: .75rem; background: rgb(100 140 180 / 7%); scrollbar-width: thin; }
+.markdown { overflow-wrap: anywhere; min-width: 0; }
+.markdown:global(.prose-report) h1 { font-size: clamp(1.35rem, 2.5vw, 1.75rem); }
+.preview .markdown h1 { font-size: 1.25rem; }
+.preview .markdown h2 { font-size: 1.06rem; }
+.preview .markdown h3 { font-size: 1rem; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown pre { white-space: pre-wrap; }
+.markdown blockquote { margin: 1rem 0; padding-inline-start: 1rem; border-left: 3px solid var(--cyan); }
+.tableWrap { margin-block: 1rem; max-width: 100%; overflow-x: auto; }
+.markdown .tableWrap table { display: table; width: 100%; overflow: visible; }
+.markdown .tableWrap :is(th,td) { min-width: 6rem; vertical-align: top; text-align: start; }
+.markdown .tableWrap th { background: rgb(100 140 180 / 14%); }
+.markdown .tableWrap tr:nth-child(even) { background: rgb(100 140 180 / 5%); }
 @media (min-width: 48rem) {
   .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
 }
-@media print { .box, .row { display: none !important; } }
+@media screen and (max-width: 540px) {
+  .markdown .tableWrap :is(th,td) { min-width: 3.5rem; padding: .4rem; font-size: .8rem; }
+}
+@media print {
+  .editor { container-type: normal; }
+  .editor > :not(:global(.markdown-preview)) { display: none !important; }
+  .tableWrap { overflow: visible; }
+  .markdown .tableWrap table { table-layout: fixed; border-collapse: collapse; font-size: 10pt; }
+  .markdown .tableWrap :is(th,td) { min-width: 0; border: 1px solid #8090a0; padding: 5pt; overflow-wrap: anywhere; white-space: normal; }
+  .tableWrap thead { display: table-header-group; }
+  .tableWrap tr { break-inside: avoid; }
+  .markdown :is(h1,h2,h3,h4) { break-after: avoid; }
+}

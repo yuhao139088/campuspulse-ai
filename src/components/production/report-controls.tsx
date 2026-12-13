@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { Config } from "@/lib/reports/periodic";
 import { standardTemplate, type ReportTemplate } from "@/lib/reports/template";
 import { Notice, request, useResource, useText } from "./shared";
+import { ReportMarkdown } from "./report-markdown";
 import css from "./report-controls.module.css";
 
 type Perform = (work: () => Promise<void>) => Promise<void>;
@@ -14,7 +15,7 @@ export function TemplateControls({ value, update }: { value: ReportTemplate; upd
   const { text } = useText();
   const labels = { question: text("复盘问题", "Question"), actions: text("后续行动", "Actions"), references: text("参考资料", "References") };
   return <details className={css.box}>
-    <summary>{text("定制报告模板", "Customize template")} · {text("每组行号上限", "Row links per group")} {value.rows}</summary>
+    <summary>{text("定制报告模板", "Report template")} · {text("每组行号上限", "Row limit")} {value.rows}</summary>
     <p>{text("模板随新报告保存。打开报告即可沿用，未保存的来源行号无法补回。", "New reports save this template for reuse. Missing source row numbers cannot be restored.")}</p>
     <div className={css.grid}>
       <label>{text("结果小标题", "Summary heading")}<input maxLength={60} value={value.heading} onChange={e => update({ ...value, heading: e.target.value })}/></label>
@@ -104,11 +105,11 @@ export function ShareControls({ id, busy, perform, dirty }: { id: string; busy: 
       <input aria-label={text("只读链接", "Read-only URL")} readOnly value={link} onFocus={e => e.target.select()}/>
       <button className="language-button" onClick={() => void perform(async () => { await navigator.clipboard.writeText(link); setCopied(true); })}>{copied ? text("已复制", "Copied") : text("复制链接", "Copy link")}</button>
     </div>}
-    <p>{text("持链接者可查看下方静态文本。已自动遮盖常见标识，请逐行检查姓名及敏感内容。新链接替换旧链接，后续编辑不会同步。请立即复制保存链接。", "Anyone with the link can view this snapshot. Common identifiers are masked. Check names and sensitive details before sharing. A new link replaces the old one. Edits do not sync. Copy the link now.")}</p>
+    <p>{text("持链接者可查看下方报告快照。已自动遮盖常见标识，请逐行检查姓名及敏感内容。新链接替换旧链接，后续编辑不会同步。请立即复制保存链接。", "Anyone with the link can view this snapshot. Common identifiers are masked. Check names and sensitive details before sharing. A new link replaces the old one. Edits do not sync. Copy the link now.")}</p>
     {dirty ? <p>{text("请先保存版本", "Save this version first")}</p> : state.data?.preview && <>
-      <pre>{state.data.preview}</pre>
-      <div className={css.grid}>
-        <label>{text("有效期", "Expires in")}<RoundedSelect aria-label={text("有效期", "Expires in")} value={days} onChange={e => setDays(Number(e.target.value))}>
+      <div className={css.preview}><ReportMarkdown markdown={state.data.preview}/></div>
+      <div className={css.shareActions}>
+        <label>{text("有效期", "Expires in")}<RoundedSelect className="language-button" aria-label={text("有效期", "Expires in")} value={days} onChange={e => setDays(Number(e.target.value))}>
           {[1,7,30].map(d => <option key={d} value={d}>{d}{text(" 天", d === 1 ? " day" : " days")}</option>)}
         </RoundedSelect></label>
         <button disabled={busy || state.loading || !!state.error} className="language-button" onClick={() => void perform(async () => {
@@ -129,7 +130,7 @@ export function EvidenceBrowser({ id }: { id: string }) {
   const resource = useResource<{ groups: string[]; datasetId: string; version?: number; stored: number; count: number; rows: number[] }>(url);
   const data = resource.url === url && !resource.error ? resource.data : null;
   return <details className={css.box} onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>{text("展开来源行号", "Browse source rows")}</summary>
+    <summary>{text("来源行号", "Browse source rows")}</summary>
     <Notice error={resource.error} loading={resource.loading}/>
     {data && (!data.groups.length ? text("没有可展开的行号", "No row evidence available") : <>
       <label>{text("来源指标", "Source metric")}<RoundedSelect aria-label={text("来源指标", "Source metric")} value={group} onChange={e => { setGroup(Number(e.target.value)); setPage(0); }}>

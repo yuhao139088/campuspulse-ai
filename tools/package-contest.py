@@ -51,6 +51,7 @@ def include(name: str) -> bool:
 def readme(revision: str) -> str:
     public = git("show", f"{revision}:README.md").decode("utf-8")
     intro, rest = public.split("## 文档", 1)
+    intro = re.sub(r"\]\((docs/[^)]+)\)", rf"]({REPOSITORY}/blob/{revision}/\1)", intro)
     team = rest.split("## 团队", 1)[1]
     intro = re.sub(r"测试素材和手动验收步骤见 .*?。", "可导入的合成测试素材位于 `data/test-materials/`。", intro, count=1)
     intro = intro.replace(

@@ -208,8 +208,11 @@ export default function ProductionAnalysis() {
         <summary>{reference.title}{reference.version ? ` · v${reference.version}` : ` · ${text("运营手册", "Playbook")}`}</summary><p className="reference-text">{reference.content}</p>
       </details>)}</section>}
       {result.evidence.length > 0 && <details className="evidence-strip"><summary>{text("查看工具输出", "View tool outputs")}</summary><pre className="source-text">{result.evidence.join("\n\n")}</pre></details>}
-      {answer.id && !followUp && <div className={styles.controls}><button type="button" className="language-button" disabled={busy} onClick={beginFollowUp}>{text("继续追问", "Ask a follow-up")}</button></div>}
-      <div className="report-downloads"><Link href={`/canvas?${canvasQuery}`} className="language-button">{text("创建图表", "Create chart")}</Link><Link href={`/reports?${reportQuery}`} className="language-button">{answer.id ? text("从此分析生成报告", "Create report from analysis") : text("生成报告", "Generate report")}</Link></div>
+      <div className="report-downloads">
+        {answer.id && !followUp && <button type="button" className="language-button" disabled={busy} onClick={beginFollowUp}>{text("继续追问", "Ask a follow-up")}</button>}
+        <Link href={`/canvas?${canvasQuery}`} className="language-button">{text("创建图表", "Create chart")}</Link>
+        <Link href={`/reports?${reportQuery}`} className="language-button">{answer.id ? text("从此分析生成报告", "Create report from analysis") : text("生成报告", "Generate report")}</Link>
+      </div>
     </article>}
     <details className="knowledge-panel"><summary>{text("管理空间资料", "Manage workspace references")}</summary><KnowledgeReferences/></details>
   </WorkspaceShell>;

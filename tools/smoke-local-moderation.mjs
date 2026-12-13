@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { cp, readFile, readdir } from "node:fs/promises";
+import { cp, readFile, readdir, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import * as XLSX from "xlsx";
 import { PGlite } from "@electric-sql/pglite";
@@ -83,6 +83,8 @@ async function checkAccount(page, path, expected) {
   // Fixture tokens deliberately carry an old name. Both HTML and hydrated UI must use the database name.
   const response = await page.goto(appUrl + path);
   const html = await response.text();
+  assert.match(html, /class="nav-list"[^>]*>[\s\S]*?href="\/admin"[^>]*>[\s\S]*?<\/nav>/);
+  assert.doesNotMatch(html.match(/<nav class="nav-list".*?<\/nav>/s)?.[0] ?? "", /href="\/settings"/);
   assert.equal(html.match(/class="user-name"[^>]*>([^<]*)</)?.[1], expected, "Initial account on " + path);
   await expect(page.locator(".user-chip .user-name")).toHaveText(expected);
 }
@@ -188,6 +190,15 @@ async function checkWorkspaceLayout(browser, analysisId, reportId) {
         }
         assert.ok(layout.width <= width + 1, `${path} overflows at ${width}px (${layout.width}px, viewport ${layout.viewport}px, ${layout.overflowing.join(", ")})`);
         assert.deepEqual(layout.overlap, [], `${path} has overlapping controls at ${width}px`);
+        if (width === 1440 && (content === ".analysis-source-link" || content === ".prose-report")) {
+          const actions = page.locator(content === ".analysis-source-link" ? "article .report-downloads" : ".reports-layout section .report-downloads").first();
+          const tops = await actions.locator(":scope > *").evaluateAll(items => items.map(el => el.getBoundingClientRect().top));
+          assert.ok(tops.length >= 2 && Math.max(...tops) - Math.min(...tops) < 2, "Desktop actions must fit one row");
+          if (theme === "dark" && locale === "zh" && process.env.CAMPUSPULSE_PREVIEWS) {
+            await actions.evaluate(el => el.scrollIntoView({block:"center"}));
+            await page.screenshot({path: process.env.CAMPUSPULSE_PREVIEWS + path.split("?")[0] + "-actions.png"});
+          }
+        }
         if (content === ".analysis-source-link") {
           const gap = await page.locator(content).evaluate((link) => link.getBoundingClientRect().top - link.previousElementSibling.getBoundingClientRect().bottom);
           assert.ok(gap >= 15, `Analysis title needs space above its source link at ${width}px`);
@@ -376,6 +387,8 @@ try {
       await adminPage.setViewportSize({ width: 1024, height: 420 });
       const chip = adminPage.locator(".user-chip");
       await expect(adminPage.getByRole("combobox", { name: "当前空间" })).toBeEnabled();
+      await expect(chip).toBeVisible();
+      await chip.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const geometry = await chip.evaluate(el => {
         const icon = el.querySelector("svg");
         const label = el.querySelector(".user-name");
@@ -384,6 +397,9 @@ try {
         try {
           label.textContent = "长昵称".repeat(18);
           const after = icon.getBoundingClientRect();
+          if (label.scrollWidth <= label.clientWidth || getComputedStyle(label).textOverflow !== "ellipsis") {
+            throw new Error(JSON.stringify({width:label.clientWidth, text:label.scrollWidth, style:getComputedStyle(label).textOverflow, whiteSpace:getComputedStyle(label).whiteSpace, chip:el.clientWidth}));
+          }
           return {
             aligned: before.width > 0 && before.x === after.x && before.y === after.y,
             truncated: label.scrollWidth > label.clientWidth && getComputedStyle(label).textOverflow === "ellipsis",
@@ -458,21 +474,77 @@ try {
   assert.equal(await markdown.text(), direct.markdown);
   const docx = await checked(await call(userId, "/api/reports/export", { title: direct.report.title, markdown: direct.markdown, format: "docx" }), 200);
   assert.match(docx.headers.get("Content-Type"), /wordprocessingml\.document/);
-  assert.equal(Buffer.from(await docx.arrayBuffer()).subarray(0, 4).toString("hex"), "504b0304");
+  const docxBytes = Buffer.from(await docx.arrayBuffer());
+  assert.equal(docxBytes.subarray(0, 4).toString("hex"), "504b0304");
+  if (process.env.CAMPUSPULSE_PREVIEWS) await writeFile(process.env.CAMPUSPULSE_PREVIEWS + "/report.docx", docxBytes);
   const reports = await checked(await call(userId, "/api/reports"), 200).json();
   assert.equal(reports.reports[0].content, undefined);
-  if (process.env.CAMPUSPULSE_SMOKE_BROWSER === "1") {
-    const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL });
-    try { await checkWorkspaceLayout(browser, analysis.id, report.report.id); }
-    finally { await browser.close(); }
-  }
-
   const shareUrl = "/api/reports/" + direct.report.id + "/share";
   const { preview } = await checked(await call(userId, shareUrl), 200).json();
   checked(await call("fixture-assignee", shareUrl, undefined, "GET", "fixture-space"), 403);
   const share = await checked(await call(userId, shareUrl, { days: 1, confirmed: preview }), 200).json();
   const read = () => fetch(appUrl + "/shared-report/read", { method: "POST", headers: { Authorization: "Bearer " + share.path.split("#")[1] } });
   assert.equal(await checked(await read(), 200).text(), preview);
+  if (process.env.CAMPUSPULSE_SMOKE_BROWSER === "1") {
+    const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL });
+    try {
+      const editor = await workspacePage(browser, "fixture-assignee");
+      await editor.context().addCookies([{name: "campuspulse-space", value: "fixture-space", url: appUrl}]);
+      const response = await editor.goto(appUrl + "/dashboard");
+      const nav = (await response.text()).match(/<nav class="nav-list".*?<\/nav>/s)?.[0] ?? "";
+      assert.match(nav, /href="\/settings"/);
+      assert.doesNotMatch(nav, /href="\/admin"/);
+      await expect(editor.locator(".workspace-controls [role=combobox]")).toBeEnabled();
+      await editor.waitForLoadState("networkidle");
+      await expect(editor.locator(".nav-list a[href='/settings']")).toHaveCount(1);
+      await closeWorkspacePage(editor);
+      console.log("Verified editor navigation on first paint and after hydration.");
+      const page = await workspacePage(browser);
+      page.setDefaultTimeout(12000);
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.goto(appUrl + "/reports?report=" + direct.report.id);
+      await expect(page.locator(".markdown-preview table").first()).toContainText("1711");
+      console.log("Verified internal report table.");
+      const shareBox = page.locator("details").filter({ has: page.getByText("只读分享", { exact: true }) });
+      await shareBox.locator("summary").click();
+      await expect(shareBox.locator("table").first()).toContainText("1711");
+      await expect(shareBox.locator("a, img")).toHaveCount(0);
+      const expiry = shareBox.getByRole("combobox", { name: "有效期" });
+      const confirm = shareBox.getByRole("button", { name: "确认预览并创建链接" });
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({width, height: 960});
+        await confirm.scrollIntoViewIfNeeded();
+        const button = await confirm.boundingBox(), select = await expiry.boundingBox();
+        assert.ok(button.height <= 50 && select.height <= 50);
+        if (width === 1440) assert.ok(Math.abs(button.y - select.y) < 2);
+        if (process.env.CAMPUSPULSE_PREVIEWS) await shareBox.screenshot({ path: process.env.CAMPUSPULSE_PREVIEWS + "/share-" + width + ".png" });
+      }
+      console.log("Verified share preview and control layout.");
+      await page.emulateMedia({ media: "print" });
+      await expect(page.locator(".markdown-preview table").first()).toHaveCSS("display", "table");
+      await expect(shareBox).toBeHidden();
+      await page.pdf({ format: "A4", path: process.env.CAMPUSPULSE_PREVIEWS ? process.env.CAMPUSPULSE_PREVIEWS + "/report.pdf" : undefined });
+      if (process.env.CAMPUSPULSE_PREVIEWS) {
+        await page.locator(".markdown-preview tbody").first().evaluate(body => {
+          const row = body.rows[0];
+          for (let n = 2; n <= 80; n++) {
+            const copy = row.cloneNode(true);
+            copy.cells[0].textContent = "R" + n;
+            copy.cells[3].textContent = "Row " + n;
+            body.append(copy);
+          }
+        });
+        await page.pdf({ format: "A4", path: process.env.CAMPUSPULSE_PREVIEWS + "/long.pdf" });
+      }
+      await page.waitForLoadState("networkidle");
+      await closeWorkspacePage(page);
+      const reader = await browser.newPage({ viewport: {width: 390, height: 844} });
+      await reader.goto(appUrl + share.path);
+      await expect(reader.locator("table").first()).toContainText("1711");
+      await expect(reader.locator("main a, main img")).toHaveCount(0);
+      assert.ok(await reader.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    } finally { await browser.close(); }
+  }
   checked(await call(userId, shareUrl, undefined, "DELETE"), 200);
   checked(await read(), 404);
 
@@ -488,6 +560,12 @@ try {
   checked(await call(userId, schedulePath, { id: job.id }, "DELETE"), 200);
   assert.equal((await checked(await runJob(), 200).json()).due, 0);
   console.log("Passed share permissions, access, revocation, scheduling, execution and cancellation.");
+  if (process.env.CAMPUSPULSE_SMOKE_BROWSER === "1") {
+    const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL });
+    try { await checkWorkspaceLayout(browser, analysis.id, report.report.id); }
+    finally { await browser.close(); }
+  }
+
   const tableUrl = "/api/datasets/" + datasetId;
   const edit = { action: "edit", version: 1, removed: [0] };
   checked(await call(userId, tableUrl, edit, "PUT"), 200);

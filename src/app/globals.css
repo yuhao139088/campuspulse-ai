@@ -1263,3 +1263,15 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 [data-theme="light"] .production-workspace :is(.status-badge.error,.auth-error) { color: #a91e36; }
 .production-workspace .analysis-input-wrap textarea:focus-visible { outline: 2px solid var(--cyan); border-radius: .6rem; }
 .production-workspace :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+
+@media print {
+  @page { margin: 15mm; }
+  html:has(.reports-layout), html:has(.reports-layout) body { overflow: visible; background: white; }
+  .production-workspace:has(.reports-layout) :is(.site-announcement, .workspace-controls, .topbar, .sidebar, .reports-layout > aside) { display: none !important; }
+  .production-workspace:has(.reports-layout),
+  .production-workspace:has(.reports-layout) :is(.main-area, .content, .reports-layout, .panel, .markdown-preview) {
+    display: block; width: 100%; max-width: none; min-height: 0; max-height: none;
+    margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none;
+    background: white; overflow: visible; container-type: normal;
+  }
+}
