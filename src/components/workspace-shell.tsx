@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useSyncExternalStore, type ReactNode } from "react";
 import { signOut } from "next-auth/react";
 import { BarChart3, FileBarChart, FolderKanban, Languages, LayoutDashboard, LogOut, Settings2, Sparkles, Users, WandSparkles } from "lucide-react";
 import { useAppLocale } from "@/lib/locale";
@@ -21,8 +21,72 @@ const pageCopy = {
 
 const Account = createContext({ name: "", admin: false });
 
-export function WorkspaceIdentity({ name, admin, children }: { name: string; admin: boolean; children: ReactNode }) {
-  return <Account.Provider value={{ name, admin }}>{children}</Account.Provider>;
+type Appearance = { userId: string; light: boolean; motion: boolean };
+const Defaults = createContext<Appearance>({ userId: "", light: false, motion: true });
+const change = "campuspulse-appearance";
+const memory = new Map<string, string>();
+
+function subscribe(update: () => void) {
+  window.addEventListener("storage", update);
+  window.addEventListener(change, update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener(change, update);
+  };
+}
+
+function read(key: string) {
+  if (memory.has(key)) return memory.get(key);
+  try { return localStorage.getItem(key); }
+  catch { return null; }
+}
+
+function write(key: string, value: string) {
+  try { localStorage.setItem(key, value); memory.delete(key); }
+  catch { memory.set(key, value); }
+  window.dispatchEvent(new Event(change));
+}
+
+function useAppearanceValue(userId: string, key: string, fallback: string) {
+  const scoped = key + ":" + userId;
+  return useSyncExternalStore(subscribe, () => read(scoped) ?? read(key) ?? fallback, () => fallback);
+}
+
+export function useAppearance() {
+  const { userId, light, motion } = useContext(Defaults);
+  const theme = useAppearanceValue(userId, "campuspulse-theme", light ? "light" : "dark");
+  const animation = useAppearanceValue(userId, "campuspulse-motion", motion ? "enabled" : "reduced");
+  return {
+    theme: theme === "light" ? "light" : "dark",
+    motion: animation !== "reduced",
+    setTheme: (value: "dark" | "light") => write("campuspulse-theme:" + userId, value),
+    setMotion: (value: boolean) => write("campuspulse-motion:" + userId, value ? "enabled" : "reduced"),
+  };
+}
+
+function ApplyAppearance() {
+  const { userId } = useContext(Defaults);
+  const { theme, motion } = useAppearance();
+  useLayoutEffect(() => {
+    for (const key of ["campuspulse-theme", "campuspulse-motion"]) {
+      const old = read(key);
+      if (old && !read(key + ":" + userId)) {
+        write(key + ":" + userId, old);
+        try { localStorage.removeItem(key); } catch { /* Storage is optional. */ }
+      }
+    }
+  }, [userId]);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.motion = motion ? "enabled" : "reduced";
+  }, [theme, motion]);
+  return null;
+}
+
+export function WorkspaceIdentity({ name, admin, children, ...defaults }: Appearance & { name: string; admin: boolean; children: ReactNode }) {
+  return <Account.Provider value={{ name, admin }}>
+    <Defaults.Provider value={defaults}><ApplyAppearance />{children}</Defaults.Provider>
+  </Account.Provider>;
 }
 
 export function WorkspaceShell({ active, title, subtitle, children, production = false }: { active: string; title: string; subtitle: string; children: ReactNode; production?: boolean }) {

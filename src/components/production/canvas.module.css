@@ -20,9 +20,69 @@
   overflow-wrap: anywhere;
 }
 
+/* Even a 0.01ms global transition defers order until the next frame. */
+.grid > .card {
+  transition-property: none;
+}
+
+.grid[data-reordering] .grip span {
+  display: none;
+}
+
+.grid[data-reordering] .grip::after {
+  content: var(--preview-number);
+}
+
 .card[data-dragging="true"] {
-  opacity: .65;
-  outline: 2px dashed #52c6be;
+  position: relative;
+  z-index: 2;
+  opacity: .9;
+  outline: 2px solid #34caba;
+  box-shadow: 0 1rem 3rem rgb(0 28 48 / 30%);
+  transition: none;
+}
+
+.grid {
+  position: relative;
+  isolation: isolate;
+}
+
+.grid[data-reordering] {
+  cursor: grabbing;
+  user-select: none;
+  overflow: clip;
+  overflow-clip-margin: 6px;
+  overflow-anchor: none;
+}
+
+.grid[data-drop-label]::before,
+.grid[data-drop-label]::after {
+  position: absolute;
+  left: var(--drop-x);
+  top: var(--drop-y);
+  pointer-events: none;
+}
+
+.grid[data-drop-label]::before {
+  content: "";
+  width: var(--drop-w);
+  height: var(--drop-h);
+  box-sizing: border-box;
+  border: 2px dashed #2cb7ac;
+  border-radius: 1.125rem;
+  background: rgb(52 202 186 / 10%);
+}
+
+.grid[data-drop-label]::after {
+  content: attr(data-drop-label);
+  z-index: 3;
+  margin: .625rem 0 0 .625rem;
+  padding: .375rem .75rem;
+  border-radius: 2rem;
+  background: #65eadb;
+  color: #072432;
+  font-weight: 700;
+  font-size: .8125rem;
 }
 
 .tools label {

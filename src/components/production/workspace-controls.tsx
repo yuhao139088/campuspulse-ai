@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Users, Plus } from "lucide-react";
 import { RoundedSelect } from "@/components/rounded-select";
 import { useActionDialog } from "@/components/action-dialog";
@@ -25,12 +25,6 @@ export default function WorkspaceControls({ data, error, children }: { data: Spa
     ADVISOR: text("指导教师", "Advisor"), PLATFORM_ADMIN: text("系统管理员", "System admin"),
   };
   const roleName = (role: string | null) => roles[role ?? "PLATFORM_ADMIN"] ?? text("成员", "Member");
-  useEffect(() => {
-    const theme = localStorage.getItem("campuspulse-theme");
-    const motion = localStorage.getItem("campuspulse-motion");
-    if (theme) document.documentElement.dataset.theme = theme;
-    if (motion) document.documentElement.dataset.motion = motion;
-  }, []);
   return <>
     <div className={`workspace-controls ${styles.controls}`}>
       <label>{text("当前空间", "Workspace")}<RoundedSelect aria-label={text("当前空间", "Workspace")} className="language-button" value={data?.active ?? ""} disabled={switching || !data?.spaces.length} onChange={async (event) => {

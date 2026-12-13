@@ -8,15 +8,23 @@ import { WorkspaceIdentity } from "./workspace-shell";
 
 type Props = { path: string; children: ReactNode; demo?: ReactNode };
 
-async function adminNavigation(userId: string) {
+async function workspaceDefaults(userId: string) {
   const spaceId = (await cookies()).get("campuspulse-space")?.value;
-  // No selection or a stale membership falls back to the owned personal space, as in /api/spaces.
-  if (!spaceId) return true;
-  const membership = await prisma.membership.findUnique({
-    where: { userId_spaceId: { userId, spaceId } },
-    select: { role: true, user: { select: { globalRole: true } } },
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      globalRole: true, preferences: true,
+      memberships: { where: { spaceId: spaceId ?? "" }, select: { role: true }, take: 1 },
+    },
   });
-  return !membership || membership.user.globalRole === "ADMIN" || ["ADMIN", "OWNER"].includes(membership.role);
+  const membership = user?.memberships[0];
+  const prefs = user?.preferences;
+  const valid = prefs && typeof prefs === "object" && !Array.isArray(prefs);
+  return {
+    admin: !membership || user?.globalRole === "ADMIN" || ["ADMIN", "OWNER"].includes(membership.role),
+    light: !!valid && prefs.theme === "light",
+    motion: !valid || prefs.motion !== false,
+  };
 }
 
 export default async function WorkspacePage({ path, children, demo }: Props) {
@@ -26,6 +34,6 @@ export default async function WorkspacePage({ path, children, demo }: Props) {
   const { id, name, email } = session.user;
   const displayName = name?.trim() || email?.split("@")[0]?.trim() || "";
   const isDemo = id === "demo-user" && process.env.DEMO_AUTH_ENABLED === "true";
-  const admin = isDemo || await adminNavigation(id);
-  return <WorkspaceIdentity name={displayName} admin={admin}>{isDemo && demo ? demo : children}</WorkspaceIdentity>;
+  const defaults = isDemo ? { admin: true, light: false, motion: true } : await workspaceDefaults(id);
+  return <WorkspaceIdentity name={displayName} userId={id} {...defaults}>{isDemo && demo ? demo : children}</WorkspaceIdentity>;
 }

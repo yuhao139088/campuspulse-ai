@@ -89,6 +89,96 @@ async function checkAccount(page, path, expected) {
   await expect(page.locator(".user-chip .user-name")).toHaveText(expected);
 }
 
+async function checkAppearanceAndDrag(browser) {
+  const prefs = { theme: "dark", locale: "zh", motion: true, notifications: false };
+  checked(await call(userId, "/api/preferences", prefs, "PUT"), 200);
+  const charts = ["one", "two"].map((id, index) => ({
+    id, title: index ? "每月签到走势" : "每月签到人数", type: index ? "line" : "bar",
+    datasetId, category: "month", metric: "attendance", aggregation: "sum",
+  }));
+  checked(await call(userId, "/api/canvas", { components: ["one", "two"], chartType: "one", datasetId, dashboard: true, charts }, "PUT"), 200);
+  const page = await workspacePage(browser, userId, true);
+  page.setDefaultTimeout(12000);
+  try {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.goto(appUrl + "/settings", { waitUntil: "networkidle" });
+    await page.evaluate(() => localStorage.setItem("campuspulse-theme", "light"));
+    await page.reload({ waitUntil: "networkidle" });
+    const theme = page.getByRole("combobox", { name: "主题" });
+    const verify = async light => {
+      await expect(theme).toHaveText(light ? "浅色" : "深色");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", light ? "light" : "dark");
+    };
+    await verify(true);
+    for (const light of [false, true]) {
+      await theme.click();
+      await page.getByRole("option", { name: light ? "浅色" : "深色" }).click();
+      await verify(light);
+    }
+    await page.reload({ waitUntil: "networkidle" });
+    await verify(true);
+    await page.getByRole("button", { name: "保存偏好" }).click();
+    await expect(page.getByText("偏好已保存")).toBeVisible();
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: "networkidle" });
+    await verify(true);
+    await page.goto(appUrl + "/canvas?dataset=" + datasetId, { waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    const cards = page.locator("[data-chart-id]");
+    await expect(cards).toHaveCount(2);
+    await expect(page.getByText("已保存到云端")).toBeVisible();
+    const grip = cards.first().locator('[aria-label="拖动排序"]');
+    const positions = async () => {
+      await cards.first().evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
+      const a = await grip.boundingBox(), b = await cards.last().boundingBox();
+      return [{ x: Math.round(a.x + 15), y: Math.round(a.y + 20) }, { x: Math.round(b.x + 70), y: Math.round(b.y + 80) }];
+    };
+    let saves = 0, queries = 0;
+    page.on("request", req => {
+      if (req.url().endsWith("/api/canvas") && req.method() === "PUT") saves++;
+      if (req.url().endsWith("/api/canvas/series")) queries++;
+    });
+    const [a, b] = await positions();
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 12 });
+    await expect(page.locator("[data-drop-label]")).toHaveAttribute("data-drop-label", "放到第 2 位");
+    await expect(cards.first()).toHaveCSS("order", "1");
+    await expect(cards.last()).toHaveCSS("order", "0");
+    const verifyPosition = async () => {
+      const box = await grip.boundingBox();
+      assert.ok(Math.abs(box.x + 15 - b.x) < 3 && Math.abs(box.y + 20 - b.y) < 3, "Grip stays under the pointer");
+      const slot = await cards.first().evaluate(el => {
+        const parent = el.parentElement;
+        return parent.getBoundingClientRect().left + parseFloat(getComputedStyle(parent, "::before").left);
+      });
+      assert.ok(Math.abs(slot - (b.x - 70)) < 2, "Drop marker occupies the actual destination");
+    };
+    await verifyPosition();
+    if (process.env.CAMPUSPULSE_PREVIEWS) await page.screenshot({ path: process.env.CAMPUSPULSE_PREVIEWS + "/drag.png" });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(page.locator("[data-reordering]")).toHaveCount(0);
+    await expect(cards.first()).toHaveAttribute("data-chart-id", "one");
+    assert.equal(saves, 0);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const touch = await page.context().newCDPSession(page);
+    const send = (type, ...touchPoints) => touch.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await send("touchStart", a);
+    await send("touchMove", b);
+    await expect(page.locator("[data-dragging]")).toHaveCount(1);
+    await verifyPosition();
+    await send("touchEnd");
+    await expect(cards.first()).toHaveAttribute("data-chart-id", "two");
+    await expect.poll(() => saves).toBe(1);
+    await page.waitForLoadState("networkidle");
+    assert.equal(queries, 0);
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(cards.first()).toHaveAttribute("data-chart-id", "two");
+    console.log("Passed theme migration, switching, account defaults, pointer preview, Escape and touch reorder persistence.");
+  } finally { await closeWorkspacePage(page); }
+}
+
 async function checkWorkspaceLayout(browser, analysisId, reportId) {
   const page = await workspacePage(browser, userId, true);
   try {
@@ -562,7 +652,7 @@ try {
   console.log("Passed share permissions, access, revocation, scheduling, execution and cancellation.");
   if (process.env.CAMPUSPULSE_SMOKE_BROWSER === "1") {
     const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL });
-    try { await checkWorkspaceLayout(browser, analysis.id, report.report.id); }
+    try { await checkWorkspaceLayout(browser, analysis.id, report.report.id); await checkAppearanceAndDrag(browser); }
     finally { await browser.close(); }
   }
 

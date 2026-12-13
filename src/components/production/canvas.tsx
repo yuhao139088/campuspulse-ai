@@ -1,4 +1,5 @@
 "use client";
+import { useChartDrag } from "./use-chart-drag";
 import { datasetLink, dataRowLink } from "@/lib/evidence-link";
 import dynamic from "next/dynamic";
 import { RoundedSelect } from "@/components/rounded-select";
@@ -45,7 +46,6 @@ export default function ProductionCanvas() {
   const [dashboard, setDashboard] = useState(false);
   const [filters, setFilters] = useState<ChartFilter[]>([]);
   const [breakdown, setBreakdown] = useState("");
-  const [dragged, setDragged] = useState("");
 
   useEffect(() => {
     request<{ config: Config | null }>("/api/canvas").then(({ config }) => {
@@ -112,7 +112,11 @@ export default function ProductionCanvas() {
     ...chart, category: breakdown, type: "bar", secondary: undefined, groupByMonth: false,
     aggregation: chart.aggregation === "raw" ? "average" : chart.aggregation,
   } : chart);
-  const summary = useSeries(datasetId, plots, filters, locale);
+  // Reordering a dashboard does not invalidate its aggregate data.
+  const queries = [...plots].sort((a, b) => a.id.localeCompare(b.id));
+  const summary = useSeries(datasetId, queries, filters, locale);
+  const beginDrag = useChartDrag(JSON.stringify([datasetId, dashboard, plots.map(item => item.id)]), move,
+    position => text("放到第 " + position + " 位", "Move to position " + position));
   const scatter = type === "scatter";
   const draft: CanvasChart = {
     id: "", title: title.trim() || (groupByMonth ? text(`${metric || category}按月统计`, `Monthly ${metric || category}`) : category),
@@ -133,7 +137,6 @@ export default function ProductionCanvas() {
 
   function move(source: string, target: string) {
     setCharts((previous) => reorderCharts(previous, source, target));
-    setDragged("");
   }
 
   const signatures = new Set(visibleCharts.map(chartSignature));
@@ -146,7 +149,6 @@ export default function ProductionCanvas() {
     setFilters([]);
     setSecondary("");
     setBreakdown("");
-    setDragged("");
     setActive("");
     setAdvice(null);
     setCategory("");
@@ -301,29 +303,13 @@ export default function ProductionCanvas() {
         </section>}
         <div className={styles.grid}>
           {plots.map((chart, index) => {
-            const data = summary?.data?.series[index];
+            const data = summary?.data?.series[queries.indexOf(chart)];
             const dragLabel = text("拖动排序", "Drag to reorder");
             return <section className={styles.card + " panel panel-pad canvas-board"} key={chart.id}
-              data-chart-id={chart.id} data-dragging={dragged === chart.id}>
+              data-chart-id={chart.id}>
               {dashboard && <div className={styles.controls}>
                 <span className={styles.grip} title={dragLabel} aria-label={dragLabel}
-                  onPointerDown={(event) => {
-                    if (!event.isPrimary || event.button !== 0) return;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    setDragged(chart.id);
-                  }}
-                  onPointerMove={(event) => {
-                    if (dragged !== chart.id || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-                    if (event.clientY < 48) window.scrollBy(0, -16);
-                    if (event.clientY > window.innerHeight - 48) window.scrollBy(0, 16);
-                  }}
-                  onPointerUp={(event) => {
-                    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-                    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-chart-id]");
-                    if (target?.dataset.chartId) move(chart.id, target.dataset.chartId);
-                    setDragged("");
-                  }}
-                  onLostPointerCapture={() => setDragged("")}><GripVertical size={20}/>{index + 1}</span>
+                  onPointerDown={event => beginDrag(event, chart.id)}><GripVertical size={20}/><span>{index + 1}</span></span>
                 <button className="language-button" aria-label={text("前移 ", "Move earlier ") + chart.title} disabled={!index} onClick={() => move(chart.id, plots[index - 1].id)}>↑</button>
                 <button className="language-button" aria-label={text("后移 ", "Move later ") + chart.title} disabled={index === plots.length - 1} onClick={() => move(chart.id, plots[index + 1].id)}>↓</button>
               </div>}
