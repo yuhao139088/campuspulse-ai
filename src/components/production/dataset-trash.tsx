@@ -1,4 +1,5 @@
 "use client";
+import StatusPage from "@/components/status-page";
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { useActionDialog } from "@/components/action-dialog";
@@ -9,8 +10,9 @@ type Item = { id: string; name: string; rowCount: number; deletedAt: string };
 
 export default function DatasetTrash() {
   const { text, locale } = useText();
-  const { data, error, loading, refresh } = useResource<{ items: Item[] }>("/api/datasets/trash");
+  const { data, error, loading, refresh, issue } = useResource<{ items: Item[] }>("/api/datasets/trash");
   const { ask, confirmation } = useActionDialog();
+  if (issue != null) return <StatusPage code={issue} retry={refresh}/>;
   return <WorkspaceShell production active="/datasets" title={text("数据集回收站", "Dataset trash")} subtitle="">
     <div className={styles.controls}>
       <Link className="language-button" href="/datasets">{text("返回数据集", "Back to datasets")}</Link>

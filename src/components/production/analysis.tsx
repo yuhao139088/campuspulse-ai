@@ -1,4 +1,5 @@
 "use client";
+import StatusPage from "@/components/status-page";
 import { datasetLink, dataRowLink } from "@/lib/evidence-link";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -123,6 +124,7 @@ export default function ProductionAnalysis() {
   const reportQuery = answer ? new URLSearchParams({ dataset: answer.dataset.id, ...(answer.id ? { analysis: answer.id } : {}) }) : null;
   const canvasQuery = answer ? new URLSearchParams({ dataset: answer.dataset.id, ...(period?.metric ? { category: period.column, metric: period.metric } : {}) }) : null;
   const stageLabel = { reviewing_input: text("正在检查分析问题…", "Checking the analysis request…"), reviewing_output: text("正在审核分析结果…", "Reviewing the analysis result…"), loading: text("正在读取数据集…", "Loading dataset…"), statistics: text("正在检查字段与计算统计…", "Checking fields and computing statistics…"), retrieval: text("正在检索空间资料…", "Retrieving workspace references…"), model: text("正在等待模型响应…", "Waiting for the model…"), tools: text("正在执行数据工具…", "Running data tools…"), saving: text("正在保存分析记录…", "Saving analysis…") };
+  if (datasets.issue != null) return <StatusPage code={datasets.issue} retry={datasets.refresh}/>;
   return <WorkspaceShell production active="/analysis" title="" subtitle="">
     <div className="analysis-layout">
       <section className="panel panel-pad" aria-busy={busy}>

@@ -1,3 +1,4 @@
+import { auditEntries } from "@/lib/audit-entries";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { workspaceAccess, audit, apiFailure, ApiError } from "@/lib/access";
@@ -16,7 +17,7 @@ export async function GET() {
       prisma.analysis.count({ where: { dataset: { spaceId: space.id } } }),
       prisma.report.count({ where: { spaceId: space.id } }),
     ]);
-    return NextResponse.json({ members, logs, datasets, invitations, analyses, reports, settings: space.settings ?? {}, role: membershipRole ?? "PLATFORM_ADMIN", userId: user.id, platformAdmin: user.globalRole === "ADMIN" });
+    return NextResponse.json({ members, logs: await auditEntries(logs, "workspace", space), datasets, invitations, analyses, reports, settings: space.settings ?? {}, role: membershipRole ?? "PLATFORM_ADMIN", userId: user.id, platformAdmin: user.globalRole === "ADMIN" });
   } catch (error) { return apiFailure(error); }
 }
 
@@ -42,7 +43,7 @@ export async function PATCH(request: Request) {
       if (!member || member.role === "OWNER") throw new ApiError(403, "The owner cannot be changed or removed");
       if (body.remove) await prisma.membership.delete({ where: { id: member.id } });
       else await prisma.membership.update({ where: { id: member.id }, data: { role: z.enum(["ADMIN", "EDITOR", "VIEWER", "ADVISOR"]).parse(body.role) } });
-      await audit(user.id, space.id, "member.update", { memberId: member.id, role: body.role ?? "REMOVED" });
+      await audit(user.id, space.id, "member.update", { memberId: member.id, role: body.remove ? "REMOVED" : body.role });
     } else {
       const settings = z.object({ defaultRole: z.enum(["VIEWER", "EDITOR"]).default("VIEWER"), requireEvidence: z.boolean().default(true), auditEnabled: z.boolean().default(true) }).parse(body.settings);
       await prisma.space.update({ where: { id: space.id }, data: { settings } });

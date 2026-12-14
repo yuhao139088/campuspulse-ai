@@ -1,5 +1,8 @@
 "use client";
 
+import StatusPage from "@/components/status-page";
+import type { AuditEntry } from "@/lib/audit-copy";
+import { AuditList } from "./audit-list";
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, CheckCircle2, ChevronDown, FileChartColumn, ListChecks, Sparkles } from "lucide-react";
@@ -15,7 +18,7 @@ type DashboardData = TaskData & {
   datasets: { id: string; name: string; rowCount: number; status: string }[];
   analyses: { id: string; prompt: string }[];
   reports: { id: string; title: string }[];
-  logs: { id: string; action: string; createdAt: string }[];
+  logs: AuditEntry[];
   counts: { datasets: number; analyses: number; reports: number };
   health: number | null;
 };
@@ -54,10 +57,10 @@ function FirstSteps({ data, text }: { data: DashboardData; text: ReturnType<type
 }
 
 export default function ProductionDashboard() {
-  const { text, locale } = useText();
+  const { text } = useText();
   const [focus] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("task") ?? "");
   const url = focus ? "/api/dashboard?task=" + encodeURIComponent(focus) : "/api/dashboard";
-  const { data, error, loading, refresh } = useResource<DashboardData>(url);
+  const { data, error, loading, refresh, issue } = useResource<DashboardData>(url);
   const hour = new Date().getHours();
   const greeting = text(hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好", hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening");
   const metrics = [
@@ -69,6 +72,7 @@ export default function ProductionDashboard() {
   const statuses: Record<string, string> = {
     PROCESSING: text("待校对", "Review pending"), ERROR: text("导入失败", "Import failed"), UPLOADING: text("上传中", "Uploading"),
   };
+  if (issue != null) return <StatusPage code={issue} retry={refresh}/>;
   return <WorkspaceShell production active="/dashboard" title="" subtitle="">
     <Notice error={error} loading={loading}/>
     {error && <button className="language-button" disabled={loading} onClick={() => void refresh()}>{text("重试", "Retry")}</button>}
@@ -109,8 +113,7 @@ export default function ProductionDashboard() {
       </div>
       {!focus && <ActionTasks initial={data} focus=""/>}
       <section className={`panel panel-pad ${styles.activity}`}><h3>{text("最近操作", "Recent activity")}</h3>
-        {data.logs.map((log) => <div className={styles.item} key={log.id}><span>{log.action}</span><time dateTime={log.createdAt}>{new Date(log.createdAt).toLocaleString(locale === "zh" ? "zh-CN" : "en")}</time></div>)}
-        {!data.logs.length && <div className={styles.empty}>{text("当前空间暂无操作记录。", "No activity recorded in this workspace yet.")}</div>}
+        <AuditList logs={data.logs} compact/>{!data.logs.length && <div className={styles.empty}>{text("当前空间暂无操作记录。", "No activity recorded in this workspace yet.")}</div>}
       </section>
     </>}
   </WorkspaceShell>;

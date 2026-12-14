@@ -1,4 +1,5 @@
 "use client";
+import StatusPage from "@/components/status-page";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ReportMarkdown } from "./report-markdown";
@@ -140,6 +141,7 @@ export default function ProductionReports() {
     });
   }
 
+  if (reports.issue != null) return <StatusPage code={reports.issue} retry={reports.refresh}/>;
   return <WorkspaceShell production active="/reports" title="" subtitle="">
     <div className="reports-layout">
       <aside className="panel panel-pad">

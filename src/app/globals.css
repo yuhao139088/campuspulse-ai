@@ -258,7 +258,6 @@ button.recommend-link { width: 100%; border: 0; border-bottom: 1px solid rgba(14
 .prose-report h1 { font-size: 28px; }.prose-report h2 { font-size: 22px; }.prose-report h3 { font-size: 18px; }
 .prose-report ul, .prose-report ol { padding-left: 24px; list-style: revert; }.prose-report li { margin: 8px 0; }
 .prose-report table { display: block; overflow: auto; border-collapse: collapse; }.prose-report td, .prose-report th { padding: 10px; border: 1px solid var(--line); }
-.audit-entry { display: block; width: 100%; }.audit-entry summary { cursor: pointer; }
 @media print { .reports-layout input, .reports-layout textarea, .reports-layout select, .reports-layout .auth-label, .reports-layout details { display: none !important; } }
 .settings-grid select.auth-input { width: auto; max-width: 180px; }
 .reports-layout .auth-label { margin-bottom: 16px; }.reports-layout .auth-input { margin-bottom: 12px; }
@@ -298,7 +297,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
  .system-infrastructure { margin-top:1.25rem; display:flex; flex-wrap:wrap; gap:.75rem; padding:1rem; border:1px dashed var(--border); border-radius:.6rem; }
  .system-infrastructure small { flex-basis:100%; }
  .system-user-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
- .system-audit-row { display:grid; gap:.5rem; padding:1rem 0; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
  .data-table td small { display:block; margin-top:.5rem; color:var(--muted); }
  .auth-methods { display:flex; flex-wrap:wrap; gap:.75rem; margin:1.25rem 0; align-items:center; }
  .auth-methods .active { color:var(--cyan); border-color:var(--cyan); }
@@ -447,9 +445,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
  .production-workspace .setting-row > span:first-child { flex:1 1 12rem; min-width:0; overflow-wrap:anywhere; }
  .production-workspace .setting-row .auth-input { flex:0 1 15rem; width:auto; margin:0; }
  .production-workspace .setting-row small { font-size:.75rem; }
- .production-workspace .audit-entry { display:block; padding:1.25rem 0; }
- .production-workspace .audit-entry summary { cursor:pointer; line-height:1.85; overflow-wrap:anywhere; }
- .production-workspace .audit-entry small { display:block; color:var(--muted); margin-top:.75rem; }
  .production-workspace .field-row strong { font-size:.9rem; }
  .production-workspace .field-row small { font-size:.8rem; line-height:1.8; }
  .production-workspace .data-table-wrap { max-width:100%; min-width:0; }

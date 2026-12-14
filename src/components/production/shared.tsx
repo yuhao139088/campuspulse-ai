@@ -3,30 +3,42 @@ import { useEffect, useState, useCallback, useId, useRef } from "react";
 import { ClipboardCheck, X } from "lucide-react";
 import { RoundedSelect } from "@/components/rounded-select";
 import { useAppLocale } from "@/lib/locale";
+import { issueCode, type Issue } from "@/lib/page-issues";
 import { offlineModerationTitle } from "@/lib/security/moderation-notice";
 
 export function useText() { const [locale] = useAppLocale(); return { locale, text: (zh: string, en: string) => locale === "zh" ? zh : en }; }
+class RequestFailure extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
 export async function request<T>(url: string, method = "GET", data?: unknown): Promise<T> {
   const response = await fetch(url, { method, cache: "no-store", ...(data instanceof FormData ? { body: data } : data === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }) });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error ?? "Request failed");
-  return body as T;
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new RequestFailure(response.status, typeof body?.error === "string" ? body.error : "Request failed");
+  }
+  return await response.json() as T;
 }
 export function useResource<T>(url: string) {
   const [data, setData] = useState<T | null>(null);
+  const [issue, setIssue] = useState<Issue | null>(null);
   const [dataUrl, setDataUrl] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const generation = useRef(0);
   const refresh = useCallback(async () => {
     const current = ++generation.current;
+    setIssue(null);
     if (!url) { setData(null); setError(""); setLoading(false); return; }
     setLoading(true); setError("");
     try {
       const result = await request<T>(url);
       if (generation.current === current) { setData(result); setDataUrl(url); }
     } catch (failure) {
-      if (generation.current === current) setError(failure instanceof Error ? failure.message : "Request failed");
+      if (generation.current === current) {
+        setError(failure instanceof Error ? failure.message : "Request failed");
+        setIssue(failure instanceof RequestFailure ? issueCode(failure.status) : failure instanceof TypeError ? 0 : 500);
+      }
     } finally { if (generation.current === current) setLoading(false); }
   }, [url]);
   useEffect(() => {
@@ -34,7 +46,7 @@ export function useResource<T>(url: string) {
     const timer = window.setTimeout(() => { void refresh(); }, 0);
     return () => { window.clearTimeout(timer); operations.current++; };
   }, [refresh]);
-  return { data, url: dataUrl, error, loading, refresh, setData };
+  return { data, url: dataUrl, error, loading, refresh, setData, issue: data === null ? issue : null };
 }
 function ModerationStatus({ id }: { id: string }) {
   const { text } = useText();

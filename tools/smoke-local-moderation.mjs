@@ -122,22 +122,24 @@ async function checkAppearanceAndDrag(browser) {
     await page.evaluate(() => localStorage.clear());
     await page.reload({ waitUntil: "networkidle" });
     await verify(true);
+    let saves = 0, queries = 0;
+    page.on("request", req => {
+      if (req.url().endsWith("/api/canvas") && req.method() === "PUT") saves++;
+      if (req.url().endsWith("/api/canvas/series")) queries++;
+    });
     await page.goto(appUrl + "/canvas?dataset=" + datasetId, { waitUntil: "networkidle" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     const cards = page.locator("[data-chart-id]");
     await expect(cards).toHaveCount(2);
-    await expect(page.getByText("已保存到云端")).toBeVisible();
+    await expect(cards.first().locator("canvas").first()).toBeVisible();
+    queries = 0;
+    assert.equal(saves, 0, "Opening the canvas must not record a save");
     const grip = cards.first().locator('[aria-label="拖动排序"]');
     const positions = async () => {
       await cards.first().evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
       const a = await grip.boundingBox(), b = await cards.last().boundingBox();
       return [{ x: Math.round(a.x + 15), y: Math.round(a.y + 20) }, { x: Math.round(b.x + 70), y: Math.round(b.y + 80) }];
     };
-    let saves = 0, queries = 0;
-    page.on("request", req => {
-      if (req.url().endsWith("/api/canvas") && req.method() === "PUT") saves++;
-      if (req.url().endsWith("/api/canvas/series")) queries++;
-    });
     const [a, b] = await positions();
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
@@ -171,11 +173,46 @@ async function checkAppearanceAndDrag(browser) {
     await send("touchEnd");
     await expect(cards.first()).toHaveAttribute("data-chart-id", "two");
     await expect.poll(() => saves).toBe(1);
+    await expect(page.getByText("已保存到云端")).toBeVisible();
     await page.waitForLoadState("networkidle");
     assert.equal(queries, 0);
     await page.reload({ waitUntil: "networkidle" });
     await expect(cards.first()).toHaveAttribute("data-chart-id", "two");
+    await expect(cards.first().locator("canvas").first()).toBeVisible();
+    await page.waitForTimeout(650); // Exceed the 500 ms autosave debounce.
+    assert.equal(saves, 1, "Reloading the canvas must not duplicate the audit record");
     console.log("Passed theme migration, switching, account defaults, pointer preview, Escape and touch reorder persistence.");
+    await page.evaluate(() => localStorage.setItem("campuspulse.locale", "zh"));
+    await page.goto(appUrl + "/dashboard", { waitUntil: "networkidle" });
+    await expect(page.getByText("保存了画布", { exact: false }).first()).toBeVisible();
+    await expect(page.getByText("canvas.save")).toHaveCount(0);
+    await page.goto(appUrl + "/admin", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "审计日志", exact: true }).click();
+    const entry = page.locator("details").filter({ has: page.locator("summary", { hasText: "保存了画布" }) }).first();
+    const summary = entry.locator("summary");
+    await expect(summary).toContainText("审核测试成员");
+    await expect(summary).toContainText("社团测试空间 · 图表画布");
+    await expect(summary).toContainText("共 2 张图表");
+    await expect(summary).not.toContainText("canvas.save");
+    await expect(summary.locator("time")).toHaveText(/\d+:\d+:\d+/);
+    await summary.click();
+    await expect(entry.locator("code")).toHaveText("canvas.save");
+    await expect(entry.locator("dl")).toContainText("图表数量");
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 940 });
+      await entry.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await entry.evaluate(el => el.scrollWidth <= el.clientWidth + 2 && document.documentElement.scrollWidth <= innerWidth + 1));
+      if (process.env.CAMPUSPULSE_PREVIEWS) await page.screenshot({ path: process.env.CAMPUSPULSE_PREVIEWS + "/audit-" + width + ".png" });
+    }
+    await page.evaluate(id => {
+      localStorage.setItem("campuspulse.locale", "en");
+      localStorage.setItem("campuspulse-theme:" + id, "dark");
+    }, userId);
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Audit trail", exact: true }).click();
+    await expect(page.locator("summary", { hasText: "saved the canvas (2 charts)" }).first()).toBeVisible();
+    console.log("Passed readable dashboard and expandable audit trail on desktop and mobile.");
   } finally { await closeWorkspacePage(page); }
 }
 
@@ -506,6 +543,11 @@ try {
       await expect(adminPage.getByRole("option", { name: "个人空间 · 所有者" })).toBeVisible();
       await checkAccount(adminPage, "/admin", "审核测试管理员");
       await adminPage.getByRole("button", { name: "平台管理" }).click();
+      await adminPage.getByRole("button", { name: "全站审计", exact: true }).click();
+      const audit = adminPage.locator("details").filter({ has: adminPage.locator("summary", { hasText: "测试了审核服务" }) }).first();
+      await expect(audit.locator("summary")).toContainText("审核测试管理员");
+      await audit.locator("summary").click();
+      await expect(audit.locator("code")).toHaveText("platform.moderation.test");
       await adminPage.getByRole("button", { name: "内容审核", exact: true }).click();
       await adminPage.getByRole("combobox", { name: "筛选审核状态" }).click();
       await adminPage.getByRole("option", { name: "已通过" }).click();
@@ -587,6 +629,13 @@ try {
       await expect(editor.locator(".workspace-controls [role=combobox]")).toBeEnabled();
       await editor.waitForLoadState("networkidle");
       await expect(editor.locator(".nav-list a[href='/settings']")).toHaveCount(1);
+      await editor.goto(appUrl + "/admin", { waitUntil: "networkidle" });
+      await expect(editor.getByRole("heading", { name: "暂无访问权限" })).toBeVisible();
+      await expect(editor.getByRole("link", { name: "返回工作空间" })).toHaveAttribute("href", "/dashboard");
+      await expect(editor.locator(".admin-tabs")).toHaveCount(0);
+      await editor.goto(appUrl + "/datasets/missing-dataset", { waitUntil: "networkidle" });
+      await expect(editor.getByRole("heading", { name: "找不到这个页面" })).toBeVisible();
+      console.log("Verified authenticated workspace 403 and missing dataset 404.");
       await closeWorkspacePage(editor);
       console.log("Verified editor navigation on first paint and after hydration.");
       const page = await workspacePage(browser);

@@ -1,4 +1,5 @@
 "use client";
+import StatusPage from "@/components/status-page";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Upload, FileSpreadsheet, FileImage, Trash2 } from "lucide-react";
@@ -105,7 +106,7 @@ function ImportPreview({ job }: { job: PreviewJob }) {
 }
 
 export default function ProductionDatasets() {
-  const { data, loading, error, refresh } = useResource<{ datasets: Dataset[]; canEdit?: boolean }>("/api/datasets");
+  const { data, loading, error, refresh, issue } = useResource<{ datasets: Dataset[]; canEdit?: boolean }>("/api/datasets");
   const { text, locale } = useText();
   const { ask, confirmation } = useActionDialog();
   const [busy, setBusy] = useState(false);
@@ -167,6 +168,7 @@ export default function ProductionDatasets() {
     setNotice(text(`已就绪 ${completed} 份 · 待校对图片 ${awaitingReview} 份`, `${completed} ready · ${awaitingReview} images awaiting review`)); setBusy(false); await refresh();
   };
   const statusLabels: Record<string, string> = { READY: text("已就绪", "Ready"), PROCESSING: text("待校对", "Review pending"), UPLOADING: text("上传中", "Uploading"), ERROR: text("处理失败", "Processing failed") };
+  if (issue != null) return <StatusPage code={issue} retry={refresh}/>;
   return <WorkspaceShell production active="/datasets" title="" subtitle="">
     <div className="page-toolbar"><div><h2 className="page-heading">{text("你的数据资产", "Your data assets")}</h2><p className="page-muted">{text("CSV / Excel / 图片 · 原文件私有存储 · 自动清洗与字段识别", "CSV / Excel / images · Private original files · Cleaning and field extraction")}</p></div>
       {data && data.canEdit !== false && <div className="dataset-list-tools">

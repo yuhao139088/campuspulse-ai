@@ -15,7 +15,12 @@ export async function proxy(request: NextRequest) {
     try {
       const user = await prisma.user.findUnique({ where: { id: token.sub }, select: { disabled: true, authVersion: true } });
       if (user && !user.disabled && user.authVersion === (token.authVersion ?? 0)) return NextResponse.next();
-    } catch { return NextResponse.json({ error: "Authentication service temporarily unavailable" }, { status: 503 }); }
+    } catch {
+      if (protectedApi) return NextResponse.json({ error: "Authentication service temporarily unavailable" }, { status: 503 });
+      return NextResponse.rewrite(new URL("/service-unavailable", request.url), {
+        status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "60" },
+      });
+    }
   }
   if (protectedApi) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   const loginUrl = new URL("/login", request.url);

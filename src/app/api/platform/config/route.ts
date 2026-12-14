@@ -1,3 +1,4 @@
+import { auditEntries } from "@/lib/audit-entries";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { platformAccess, audit, ApiError, apiFailure } from "@/lib/access";
@@ -33,7 +34,7 @@ export async function GET() {
     const { smtpPassword, smsToken, githubClientSecret, ...safeAuth } = authentication;
     const { apiKey, ...safeAi } = ai;
     const { moderationToken, ...safeModeration } = moderation;
-    return NextResponse.json({ moderation: { ...safeModeration, moderationTokenConfigured: Boolean(moderationToken) }, authentication: { ...safeAuth, smtpPasswordConfigured: !!smtpPassword, smsTokenConfigured: !!smsToken, githubClientSecretConfigured: !!githubClientSecret }, ai: { ...safeAi, apiKeyConfigured: !!apiKey }, captcha: { enabled: captcha.enabled, normalAppId: captcha.normalAppId, invisibleAppId: captcha.invisibleAppId, normalSecretConfigured: !!captcha.normalSecret, invisibleSecretConfigured: !!captcha.invisibleSecret, secretIdConfigured: !!captcha.secretId, secretKeyConfigured: !!captcha.secretKey }, site, uploads, logs, infrastructure: { database: "PostgreSQL", storage: "S3 compatible, private", storageEndpoint: process.env.S3_ENDPOINT, bucket: process.env.S3_BUCKET, secretStorage: "AES-256-GCM", oauth: githubOAuth(authentication) ? "GitHub OAuth ready" : "GitHub OAuth pending credentials", oauthCallback: githubRedirectUri() } });
+    return NextResponse.json({ moderation: { ...safeModeration, moderationTokenConfigured: Boolean(moderationToken) }, authentication: { ...safeAuth, smtpPasswordConfigured: !!smtpPassword, smsTokenConfigured: !!smsToken, githubClientSecretConfigured: !!githubClientSecret }, ai: { ...safeAi, apiKeyConfigured: !!apiKey }, captcha: { enabled: captcha.enabled, normalAppId: captcha.normalAppId, invisibleAppId: captcha.invisibleAppId, normalSecretConfigured: !!captcha.normalSecret, invisibleSecretConfigured: !!captcha.invisibleSecret, secretIdConfigured: !!captcha.secretId, secretKeyConfigured: !!captcha.secretKey }, site, uploads, logs: await auditEntries(logs, "platform"), infrastructure: { database: "PostgreSQL", storage: "S3 compatible, private", storageEndpoint: process.env.S3_ENDPOINT, bucket: process.env.S3_BUCKET, secretStorage: "AES-256-GCM", oauth: githubOAuth(authentication) ? "GitHub OAuth ready" : "GitHub OAuth pending credentials", oauthCallback: githubRedirectUri() } });
   } catch (error) { return apiFailure(error); }
 }
 export async function PUT(request: Request) {

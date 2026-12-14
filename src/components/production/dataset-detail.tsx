@@ -1,4 +1,5 @@
 "use client";
+import StatusPage from "@/components/status-page";
 import { RoundedSelect } from "@/components/rounded-select";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -42,7 +43,7 @@ function DatasetView({ id, row, versionParam }: { id: string; row: number; versi
   const [page, setPage] = useState(row ? Math.floor((row - 1) / pageSize) : 0);
   const [base, setBase] = useState<number | null>(null);
   const query = versionParam !== null ? "&version=" + encodeURIComponent(versionParam) : "";
-  const { data, error, loading, refresh } = useResource<Detail>(source + "?page=" + (page + 1) + query);
+  const { data, error, loading, refresh, issue } = useResource<Detail>(source + "?page=" + (page + 1) + query);
   const { text, locale } = useText();
   const { ask, confirmation } = useActionDialog();
   const [failure, setFailure] = useState("");
@@ -103,6 +104,7 @@ function DatasetView({ id, row, versionParam }: { id: string; row: number; versi
     finally { setBusy(false); }
   }
 
+  if (issue != null) return <StatusPage code={issue} retry={refresh}/>;
   return <WorkspaceShell production active="/datasets" title="" subtitle="">
     <Notice error={failure || error} loading={loading}/>
     {dataset && <>

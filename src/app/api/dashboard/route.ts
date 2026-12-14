@@ -1,3 +1,4 @@
+import { auditEntries } from "@/lib/audit-entries";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { workspaceAccess, apiFailure } from "@/lib/access";
@@ -50,14 +51,14 @@ export async function GET(request: Request) {
       prisma.dataset.findMany({ where: { spaceId: space.id }, select: { id: true, name: true, rowCount: true, status: true }, orderBy: { updatedAt: "desc" }, take: 8 }),
       prisma.analysis.findMany({ where: { dataset: { spaceId: space.id } }, select: { id: true, prompt: true }, orderBy: { createdAt: "desc" }, take: 5 }),
       prisma.report.findMany({ where: { spaceId: space.id }, select: { id: true, title: true }, orderBy: { updatedAt: "desc" }, take: 5 }),
-      prisma.auditLog.findMany({ where: { spaceId: space.id }, select: { id: true, action: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 10 }),
+      prisma.auditLog.findMany({ where: { spaceId: space.id }, orderBy: { createdAt: "desc" }, take: 10 }),
       prisma.dataset.aggregate({ where: { spaceId: space.id, status: "READY" }, _avg: { healthScore: true }, _count: true }),
       prisma.analysis.count({ where: { dataset: { spaceId: space.id } } }),
       prisma.report.count({ where: { spaceId: space.id } }),
     ]);
     const health = datasetStats._avg.healthScore;
     return NextResponse.json({
-      ...summary, ...identity, ...board, datasets, analyses, reports, logs,
+      ...summary, ...identity, ...board, datasets, analyses, reports, logs: await auditEntries(logs, "recent", space),
       counts: { datasets: datasetStats._count, analyses: analysisCount, reports: reportCount },
       health: health === null ? null : Math.round(health),
     }, { headers });

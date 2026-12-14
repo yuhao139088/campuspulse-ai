@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/errors";
+import { auditCopy } from "@/lib/audit-copy";
 import { GET as dashboard } from "./route";
 import { GET as search } from "../search/route";
 
@@ -9,7 +10,7 @@ const { access, db } = vi.hoisted(() => {
     access: vi.fn(),
     db: {
       dataset: { ...table(), aggregate: vi.fn().mockResolvedValue({ _avg: { healthScore: 91.8 }, _count: 101 }) },
-      actionTask: table(), membership: table(), report: table(), analysis: table(), auditLog: table(),
+      user: table(), actionTask: table(), membership: table(), report: table(), analysis: table(), auditLog: table(),
     },
   };
 });
@@ -84,4 +85,41 @@ it("scopes page counts, filters and focused task IDs without reloading metrics",
   expect(db.actionTask.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { spaceId: "current", id: "abc" } }));
   expect(db.dataset.aggregate).not.toHaveBeenCalled();
   expect(db.auditLog.findMany).not.toHaveBeenCalled();
+});
+
+it("limits recent activity to the workspace and excludes technical details", async () => {
+  const event = { userId: "a", spaceId: "current", createdAt: new Date(), detail: { components: 3, prompt: "private" } };
+  db.auditLog.findMany.mockResolvedValueOnce([
+    { ...event, id: "e1", action: "canvas.save" }, { ...event, id: "e2", action: "analysis.create" },
+  ]);
+  db.user.findMany.mockResolvedValueOnce([{ id: "a", name: "Lin" }]);
+  const { logs } = await (await dashboard(request("dashboard?spaceId=other"))).json();
+  expect(db.auditLog.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { spaceId: "current" } }));
+  expect(db.user.findMany).toHaveBeenCalledWith({ where: { id: { in: ["a"] } }, select: { id: true, name: true } });
+  const common = { createdAt: event.createdAt.toISOString(), actor: "Lin", spaceName: "Team" };
+  expect(logs).toEqual([{ ...common, id: "e1", action: "canvas.save", components: 3 }, { ...common, id: "e2", action: "analysis.create" }]);
+});
+
+it("does not replace missing actor names with private addresses or IDs", async () => {
+  db.auditLog.findMany.mockResolvedValueOnce([{ id: "e", userId: "deleted", action: "dataset.edit", createdAt: new Date() }]);
+  const { logs } = await (await dashboard(request("dashboard"))).json();
+  expect(logs[0].actor).toBeNull();
+  expect(logs[0]).not.toHaveProperty("userId");
+});
+
+it("retains the meaning of activity without returning member or task identifiers", async () => {
+  const actions = [
+    ["member.update", { role: "REMOVED" }, "移除了一名成员"],
+    ["member.update", { role: "EDITOR" }, "更新了成员权限"],
+    ["dataset.delete", { recoverable: true }, "将数据集移入了回收站"],
+    ["task.update", { status: "DONE" }, "将任务标记为已完成"],
+    ["task.update", { status: "OPEN" }, "将任务设为待办"],
+    ["task.update", { assigneeId: "private" }, "调整了任务负责人"],
+  ] as const;
+  db.auditLog.findMany.mockResolvedValueOnce(actions.map(([action, detail], i) => ({
+    action, id: String(i), userId: "u", createdAt: new Date(), detail: { ...detail, memberId: "private", email: "private" },
+  })));
+  const { logs } = await (await dashboard(request("dashboard"))).json();
+  expect(JSON.stringify(logs)).not.toContain("private");
+  actions.forEach(([, , verb], i) => expect(auditCopy(logs[i], "zh").verb).toBe(verb));
 });

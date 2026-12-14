@@ -1,4 +1,5 @@
 "use client";
+import StatusPage from "@/components/status-page";
 import { useChartDrag } from "./use-chart-drag";
 import { datasetLink, dataRowLink } from "@/lib/evidence-link";
 import dynamic from "next/dynamic";
@@ -41,6 +42,7 @@ export default function ProductionCanvas() {
   const [advice, setAdvice] = useState<Advice | null>(null);
   const currentDataset = useRef("");
   const saveVersion = useRef(0);
+  const savedConfig = useRef("");
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [secondary, setSecondary] = useState("");
   const [dashboard, setDashboard] = useState(false);
@@ -58,7 +60,9 @@ export default function ProductionCanvas() {
       setDatasetId(initialDataset);
       setCharts(stored);
       setDashboard(config?.dashboard === true);
-      setActive((scoped.find((chart) => chart.id === config?.chartType) ?? scoped[0])?.id ?? "");
+      const initialActive = (scoped.find((chart) => chart.id === config?.chartType) ?? scoped[0])?.id ?? "";
+      setActive(initialActive);
+      savedConfig.current = JSON.stringify([stored, initialActive, initialDataset, config?.dashboard === true]);
       const requestedCategory = query.get("category");
       const requestedMetric = query.get("metric");
       if (fromUrl && requestedCategory && requestedMetric) {
@@ -87,10 +91,13 @@ export default function ProductionCanvas() {
     if (!loaded) return;
     const version = ++saveVersion.current;
     const timer = window.setTimeout(() => {
-      setSaving(true);
-      saveQueue.current = saveQueue.current.catch(() => undefined).then(() =>
-        request("/api/canvas", "PUT", { components: charts.map((item) => item.id), chartType: savedActiveId, datasetId, charts, dashboard })
-      ).then(() => {
+      // Compare inside the queue so an undo during an in-flight write is still saved.
+      const next = JSON.stringify([charts, active, datasetId, dashboard]);
+      saveQueue.current = saveQueue.current.catch(() => undefined).then(async () => {
+        if (savedConfig.current === next) return;
+        setSaving(true);
+        await request("/api/canvas", "PUT", { components: charts.map((item) => item.id), chartType: savedActiveId, datasetId, charts, dashboard });
+        savedConfig.current = next;
         if (version === saveVersion.current) setNotice(locale === "zh" ? "已保存到云端" : "Saved to database");
       }).catch((problem) => {
         if (version === saveVersion.current) setFailure(String(problem));
@@ -99,7 +106,7 @@ export default function ProductionCanvas() {
       });
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [charts, savedActiveId, datasetId, loaded, locale, dashboard]);
+  }, [charts, active, savedActiveId, datasetId, loaded, locale, dashboard]);
   const chartLabels = {
     bar: text("柱状图", "Bar chart"), line: text("折线图", "Line chart"), pie: text("饼图", "Pie chart"),
     radar: text("雷达图", "Radar"), scatter: text("散点图", "Scatter"), heatmap: text("热力图", "Heatmap"),
@@ -192,6 +199,7 @@ export default function ProductionCanvas() {
     setActive(result.added[0].id);
   }
 
+  if (datasets.issue != null) return <StatusPage code={datasets.issue} retry={datasets.refresh}/>;
   return <WorkspaceShell production active="/canvas" title="" subtitle="">
     <div className="canvas-toolbar">
       <div><h2 className="page-heading">{text("真实数据图表画布", "Your data chart canvas")}</h2><p className="page-muted" role="status">{saving ? text("正在保存…", "Saving…") : notice}</p></div>
