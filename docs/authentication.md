@@ -23,7 +23,7 @@
 
 ### 邮件配置
 
-初始环境变量为 SMTP_HOST、SMTP_PORT、SMTP_USER、SMTP_PASSWORD 和 SMTP_FROM。平台管理员也可在全站配置中心维护邮件服务并发送测试邮件。SMTP 服务接受邮件不等同于收件箱最终送达；请同时检查垃圾邮件目录。
+初始环境变量为 SMTP_HOST、SMTP_PORT、SMTP_USER、SMTP_PASSWORD 和 SMTP_FROM。平台管理员也可在「平台管理」中维护邮件服务并发送测试邮件。SMTP 服务接受邮件不等同于收件箱最终送达；请同时检查垃圾邮件目录。
 
 SMTP 授权码属于密码凭据，不应使用邮箱网页登录密码替代。所有凭据只在服务端使用，读取接口不会回显明文。
 

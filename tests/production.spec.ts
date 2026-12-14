@@ -45,9 +45,9 @@ test("production pages render real data, cloud state, bilingual controls and adm
   await page.goto("/admin");
   await expect(page.getByRole("button", { name: "Members & invites" })).toBeVisible();
   await page.getByRole("button", { name: "Audit trail", exact: true }).click();
-  await expect(page.getByText(/analysis.create/).first()).toBeVisible();
-  await page.getByRole("button", { name: "Platform management", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "System configuration", exact: true })).toBeVisible();
+  await expect(page.locator("details").filter({ has: page.locator("code", { hasText: "analysis.create" }) }).first()).toBeVisible();
+  await page.getByRole("link", { name: "Platform management", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Platform management", exact: true })).toBeVisible();
   for (const section of ["Website identity", "Sign-in & registration", "Email delivery", "SMS delivery", "Human verification", "AI service", "Data imports", "Users & workspaces", "Platform audit"]) {
     await page.locator(".system-console-nav").getByRole("button", { name: section, exact: true }).click();
     await expect(page.locator(".system-console-content")).toBeVisible();

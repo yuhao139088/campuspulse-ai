@@ -19,7 +19,7 @@ function onBackdrop(event: MouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
 }
 
-export function WorkspaceSearch({ locale, canEdit, space }: { locale: Locale; canEdit: boolean; space?: string }) {
+export function WorkspaceSearch({ locale, canEdit, platform, space }: { locale: Locale; canEdit: boolean; platform?: boolean; space?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const pressedOutside = useRef(false);
@@ -36,6 +36,7 @@ export function WorkspaceSearch({ locale, canEdit, space }: { locale: Locale; ca
     ["/reports", text("报告中心", "Reports")],
     ["/dashboard#tasks", text("行动任务", "Action tasks")],
     ["/settings", text("系统设置", "Settings")],
+    ...(platform ? [["/platform", text("平台管理", "Platform management")]] : []),
   ];
 
   function open() {

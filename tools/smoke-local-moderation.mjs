@@ -89,6 +89,46 @@ async function checkAccount(page, path, expected) {
   await expect(page.locator(".user-chip .user-name")).toHaveText(expected);
 }
 
+async function checkPlatformForms(page) {
+  const sections = ["site", "auth", "email", "sms", "captcha", "ai", "uploads", "users", "audit", "moderation"];
+  const nav = page.locator(".system-console-nav");
+  await expect(nav.getByRole("button")).toHaveCount(sections.length);
+  for (const locale of ["en", "zh"]) {
+    await page.evaluate(lang => localStorage.setItem("campuspulse.locale", lang), locale);
+    await page.goto(appUrl + "/platform", { waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("lang", locale === "en" ? "en" : "zh-CN");
+    await page.evaluate(lang => { document.documentElement.dataset.theme = lang === "en" ? "light" : "dark"; }, locale);
+    for (const [index, section] of sections.entries()) {
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await nav.getByRole("button").nth(index).click();
+      await expect(nav.locator('[aria-current="page"]')).toHaveText(await nav.getByRole("button").nth(index).innerText());
+      await expect(page.locator(".system-config-card").first()).toBeVisible();
+      if (section === "users") await expect(page.locator(".system-config-card tbody tr").first()).toBeVisible();
+      for (const width of [1440, 1024, 768, 390, 320]) {
+        await page.setViewportSize({ width, height: 960 });
+        const issues = await page.evaluate(async () => {
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const errors = [];
+          if (document.documentElement.scrollWidth > innerWidth + 1) errors.push("document");
+          const userTable = document.querySelector(".platform-users .data-table-wrap");
+          if (userTable && userTable.scrollWidth > userTable.clientWidth + 1) errors.push("user table");
+          for (const field of document.querySelectorAll(".platform-users .system-user-actions button, .system-form .auth-input, .system-config-actions > *, .system-form .system-switch")) {
+            const rect = field.getBoundingClientRect();
+            if (rect.width && (rect.right > innerWidth + 1 || rect.height < 43 || rect.left < 0)) errors.push(field.className);
+          }
+          return errors;
+        });
+        assert.deepEqual(issues, [], locale + " " + section + " at " + width + "px " + issues);
+        if (process.env.CAMPUSPULSE_PREVIEWS && (width === 1440 || width === 390)) {
+          await page.screenshot({ path: process.env.CAMPUSPULSE_PREVIEWS + "/platform-" + locale + "-" + width + "-" + section + ".png" });
+        }
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  console.log("Passed 100 platform section layouts and equal-sized site fields.");
+}
+
 async function checkAppearanceAndDrag(browser) {
   const prefs = { theme: "dark", locale: "zh", motion: true, notifications: false };
   checked(await call(userId, "/api/preferences", prefs, "PUT"), 200);
@@ -542,13 +582,46 @@ try {
       await expect(adminPage.getByRole("option", { name: /社团测试空间（非本人空间） · 系统管理员/ })).toBeVisible();
       await expect(adminPage.getByRole("option", { name: "个人空间 · 所有者" })).toBeVisible();
       await checkAccount(adminPage, "/admin", "审核测试管理员");
-      await adminPage.getByRole("button", { name: "平台管理" }).click();
+      await expect(adminPage.locator(".admin-tabs button")).toHaveCount(5);
+      const platformLink = adminPage.getByRole("link", { name: "平台管理", exact: true });
+      await expect(platformLink).toBeVisible();
+      await platformLink.click();
+      await expect(adminPage).toHaveURL(appUrl + "/platform");
+      await expect(adminPage.locator(".system-section-heading")).toContainText("网站信息");
+      await expect(adminPage.locator(".workspace-controls, .admin-tabs")).toHaveCount(0);
+      const picker = adminPage.getByRole("combobox", { name: "全站配置分类" });
+      for (const width of [320, 375, 390, 414, 768, 1024, 1440]) {
+        await adminPage.setViewportSize({ width, height: 900 });
+        await expect(picker).toBeVisible({ visible: width <= 760 });
+        await expect(adminPage.locator(".system-console-nav")).toBeVisible({ visible: width > 760 });
+        assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "Platform overflow at " + width);
+        if (process.env.CAMPUSPULSE_PREVIEWS && [320,390,768,1440].includes(width)) {
+          await adminPage.screenshot({ path: process.env.CAMPUSPULSE_PREVIEWS + "/platform-" + width + ".png" });
+        }
+      }
+      const boxes = await adminPage.locator(".system-form .system-field > :last-child").evaluateAll(items =>
+        items.map(item => { const { x, y, width, height } = item.getBoundingClientRect(); return { x, y, width, height }; }));
+      assert.equal(boxes.length, 5);
+      for (const row of [boxes.slice(0, 3), boxes.slice(3)]) {
+        assert.ok(row.every(box => Math.abs(box.width - row[0].width) < 1 && box.height === row[0].height && box.y === row[0].y));
+      }
+      await checkPlatformForms(adminPage);
       await adminPage.getByRole("button", { name: "全站审计", exact: true }).click();
+      await expect(adminPage).toHaveURL(appUrl + "/platform?section=audit");
+      await adminPage.reload();
+      await expect(adminPage.locator(".system-console-nav [aria-current]")).toHaveText("全站审计");
       const audit = adminPage.locator("details").filter({ has: adminPage.locator("summary", { hasText: "测试了审核服务" }) }).first();
       await expect(audit.locator("summary")).toContainText("审核测试管理员");
       await audit.locator("summary").click();
       await expect(audit.locator("code")).toHaveText("platform.moderation.test");
-      await adminPage.getByRole("button", { name: "内容审核", exact: true }).click();
+      await adminPage.setViewportSize({ width: 390, height: 844 });
+      await picker.click();
+      await adminPage.getByRole("option", { name: "内容审核", exact: true }).click();
+      await expect(adminPage).toHaveURL(appUrl + "/platform?section=moderation");
+      await adminPage.goBack();
+      await expect(picker).toHaveText("全站审计");
+      await adminPage.goForward();
+      await expect(picker).toHaveText("内容审核");
       await adminPage.getByRole("combobox", { name: "筛选审核状态" }).click();
       await adminPage.getByRole("option", { name: "已通过" }).click();
       await adminPage.locator(".moderation-case").first().click();
@@ -561,6 +634,20 @@ try {
           await adminPage.screenshot({ path: process.env.CAMPUSPULSE_PREVIEWS + "/" + width + "-review.png" });
         }
       }
+      await adminPage.getByRole("link", { name: "返回管理员空间" }).click();
+      await expect(adminPage.locator(".admin-tabs")).toBeVisible();
+      await expect(platformLink).toBeVisible();
+      const owner = await workspacePage(browser);
+      try {
+        await owner.goto(appUrl + "/admin", { waitUntil: "networkidle" });
+        await expect(owner.locator('a[href="/platform"]')).toHaveCount(0);
+        await owner.goto(appUrl + "/platform?section=users");
+        await expect(owner.locator("main strong")).toHaveText("403");
+        await expect(owner.locator(".platform-page")).toHaveCount(0);
+      } finally {
+        await closeWorkspacePage(owner);
+      }
+      console.log("Passed platform navigation, deep links, history, responsive layouts and owner access denial.");
     } catch (error) {
       await browser.close();
       throw error;

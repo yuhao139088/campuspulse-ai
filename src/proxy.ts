@@ -3,7 +3,7 @@ import { getToken } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-const protectedPrefixes = ["/dashboard", "/datasets", "/analysis", "/canvas", "/reports", "/settings", "/admin"];
+const protectedPrefixes = ["/dashboard", "/datasets", "/analysis", "/canvas", "/reports", "/settings", "/admin", "/platform"];
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
@@ -28,5 +28,5 @@ export async function proxy(request: NextRequest) {
   return NextResponse.redirect(loginUrl);
 }
 
-export const config = { matcher: ["/api/:path*", "/dashboard/:path*", "/datasets/:path*", "/analysis/:path*", "/canvas/:path*", "/reports/:path*", "/settings/:path*", "/admin/:path*"] };
+export const config = { matcher: ["/api/:path*", "/dashboard/:path*", "/datasets/:path*", "/analysis/:path*", "/canvas/:path*", "/reports/:path*", "/settings/:path*", "/admin/:path*", "/platform/:path*"] };
 

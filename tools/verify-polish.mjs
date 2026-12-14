@@ -88,7 +88,7 @@ try {
     expect(await page.getByRole("option", { name: "查看者", exact: true }).locator("span").evaluate((element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getClientRects().length; })).toBe(1);
     await page.screenshot({ path: output + `/default-role-${width}.png`, fullPage: true });
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "平台管理", exact: true }).click();
+    await page.getByRole("link", { name: "平台管理", exact: true }).click();
     await expect(page.locator(".system-form textarea").first()).toBeVisible();
     expect(await page.locator(".system-form textarea").first().evaluate((element) => parseFloat(getComputedStyle(element).paddingTop))).toBeGreaterThanOrEqual(14);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
