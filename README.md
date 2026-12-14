@@ -1,104 +1,90 @@
 # CampusPulse AI
 
-CampusPulse AI 是面向高校社团与校园组织的双语运营数据工作台。它把分散在表格、活动图片和团队协作中的信息，整理为可核对的数据记录，并辅助完成分析、图表、报告与后续任务。
+高校社团的双语数据工作台。导入报名表或活动照片，核对签到人次，生成带来源的图表和报告，再把需要跟进的事项分配给成员。
 
-在线演示：[cam.yuhaocloud.cn](https://cam.yuhaocloud.cn)
-项目仓库：[yuhao139088/campuspulse-ai](https://github.com/yuhao139088/campuspulse-ai)
+[在线体验](https://cam.yuhaocloud.cn) · [使用指南](docs/workspace-guide.md) · [部署说明](docs/deployment.md) · [版本发布](https://github.com/yuhao139088/campuspulse-ai/releases)
 
-评审账号：judge@campuspulse.ai（系统管理员）。该账号具有全站管理权限；登录凭据通过评审专属受控渠道提供，不在公开仓库、视频或公开文档中发布。
+![在 AI 分析页选取数据集，提出问题并查看服务端统计](docs/assets/analysis-070.png)
 
-## 项目场景
+## 用一张表验证一次分析
 
-社团活动的报名、签到、预算、问卷和图片记录经常分散在不同文件中。人工汇总需要重复整理，分析结论也不容易追溯到原始记录。CampusPulse AI 提供从资料导入到复盘协作的一体化流程，让团队可以在同一空间内检查数据、追问指标依据、生成图表和报告，并把建议转为可跟进的任务。
+1. 登录后进入「数据空间」，导入 [社团活动样表](data/demo/club-operations.csv)。这份合成数据包含 8 场活动，记录了 2026 年 5 月至 10 月的报名、签到、预算和满意度。
+2. 在「AI 分析」选择刚导入的表，问「10 月签到总数是多少？」。打开来源行，对照下表核算。
+3. 继续问「11 月签到为什么下降？」。样表没有 11 月记录，不能据此判断趋势。先向活动负责人补齐记录，再比较两个月的数据。
+4. 在图表画布用月份分组，对 `attendance` 求和。将同一分析生成报告，点击来源行复查，再导出 Word 或通过浏览器打印 PDF。
 
-## 从一张签到表开始
+| 10 月活动 | 社团 | 签到人次 |
+| --- | --- | ---: |
+| 秋日街拍计划 | 摄影社 | 274 |
+| 校园无障碍调研 | 志愿服务队 | 131 |
+| 新生公开课 | 街舞社 | 216 |
+| **合计** | **3 场活动** | **621** |
 
-1. 在数据空间选取 Excel 工作表，预览日期、编号和金额。将带前导零的编号指定为文本，只有确认整行重复时才勾选去重。
-2. 在 AI 分析选择数据，询问“10 月签到总数是多少？”。点开来源行号核对明细。需要对照时，添加同一空间内的其他数据集并指定共有数值列。
-3. 在图表画布按社团筛选并下钻。把已核验的分析转为报告，按需定制模板、跟进行动或创建限时只读快照。
+这里统计的是人次。样表没有参与者标识，同一人参加多场活动会被多次计入。
 
-[0.7.0 使用与升级说明](docs/workspace-guide.md) · [验证方法](docs/testing-guide.md)
+## 0.7.0 的管理入口
 
-## 功能概览
+| 入口 | 适用角色 | 可处理的事项 |
+| --- | --- | --- |
+| 系统设置 `/settings` | 已登录用户 | 个人偏好、账号安全、双重验证 |
+| 管理员空间 `/admin` | 空间所有者、空间管理员、系统管理员 | 当前空间的成员、邀请、数据资产、操作记录和安全策略 |
+| 平台管理 `/platform` | 系统管理员 | 全站登录方式、邮件、短信、AI、审核、用户与空间、全站审计 |
 
-| 模块 | 主要能力 |
-| --- | --- |
-| 工作空间 | 个人与社团空间、成员邀请、角色权限、操作审计 |
-| 数据管理 | 导入 CSV、Excel 和图片；预览字段和问题行、修订与回滚、回收站恢复、导出清洗表 |
-| AI 分析 | 用自然语言提问；按权限限定数据集；查看工具轨迹、计算结果和引用 |
-| 可视化 | 将建议图表加入画布；图表按数据集隔离；八种图表、联动筛选、下钻、拖动排序与 PNG 导出 |
-| 报告与任务 | 中英文报告、证据分页、限时分享与周期报表，支持 Markdown 预览、Word 表格和 PDF 打印；为行动任务指定负责人和截止日期，记录完成说明 |
-| 账号安全 | 邮箱及已配置的手机号登录、TOTP 双重验证、恢复码和敏感操作验证 |
-| 平台管理 | 配置登录、邮件、短信、人机验证、AI 服务、内容审核、导入规则及 GitHub OAuth |
+桌面端从左侧栏进入「平台管理」，手机端从页头进入。选中分类后可收藏当前地址，例如 `/platform?section=moderation`。页面不显示空间选择器，修改前请确认影响范围。点击「返回管理员空间」回到空间管理。
 
-## 设计原则与 AI 边界
+![平台管理独立页面，展示网站名称、联系邮箱、语言、简介与公告](docs/assets/platform-070.png)
 
-- 模型通过 OpenAI-compatible Chat Completions 接口接入；服务端将当前账号有权访问的数据集和允许使用的工具限定在本次分析范围内。
-- 求和、计数、平均、比率等数值由服务端代码根据当前数据计算。模型负责理解问题、选择工具并组织解释，不负责凭空产生统计值。
-- AI 分析显示实际执行阶段、工具结果和数据来源。明确的月度签到合计由服务端直接计算，缺少指定月份时提示数据边界和补录任务。报告中心直接生成和复用已保存分析均使用工具结果，并链接到参与计算的数据行。
-- 关键数值以服务端统计卡片和原始行呈现；模型说明使用定性文字。分析、报告和月度图表可使用同一计算口径。画布由服务端汇总数据，浏览器接收聚合结果。
-- 导入多页 Excel 时可选择工作表。导入图片后可对照原图与 OCR 文本修正单元格，确认后再用于分析。只有识别文本时，系统保留逐行文本，便于人工整理。
-- 空间知识库支持团队维护统计口径和操作规范。分析结合已授权空间资料与内置运营知识卡，展示工具实际返回的资料及版本。资料检索采用中英文词项排序。
-- 已启用的审核服务标记内容或不可用时，系统生成复核编号并暂停原操作。管理员可在复核详情中预览图片、下载原图或待审文本，发起人按编号查询裁决结果。
-- 数据集、图表、报告与资料删除，以及成员权限撤销等操作，使用统一的确认窗口。
-- 模型自评置信度未经统计校准；异常检测只给出待复核候选，不证明成因或因果关系。
-- 示例空间中的数据是原创合成数据；当前材料不宣称已完成真实校园试点、商业化验证或独立模型基准测试。
+## 数据怎样变成报告
 
-## 技术栈
+- **资料校对**　CSV 和 Excel 支持导入预览。图片表格按明细行展开，保留原图与识别文本，校对后再统计。误改数据可回查历史版本。
+- **计算与检索**　服务端校验空间、数据集和字段。明确的月度合计直接计算，复杂问题由模型规划工具调用。可查看工具结果、引用的知识资料和来源行。异常候选需要人工核实。
+- **图表与协作**　画布按数据集隔离。拖动时预览顺序，按 Esc 取消。报告可保存版本、创建限时只读快照或按计划生成。任务记录负责人、截止日期和完成说明。
+- **内容复核**　启用审核后，所选内容被标记或服务不可用时，系统暂停操作并给出复核编号。管理员核对待审文本或原图，提交者凭编号查询，通过后重试。
 
-Next.js App Router、React、TypeScript、Tailwind CSS、Apache ECharts、PostgreSQL、Prisma、NextAuth、S3 兼容私有对象存储、Vitest 与 Playwright。
+项目使用 Next.js App Router、React、TypeScript、Apache ECharts、NextAuth、Prisma、PostgreSQL 和 S3 兼容存储。模型接口兼容 OpenAI Chat Completions。
 
 ## 本地运行
 
-### 环境要求
+准备 Node.js 22、PostgreSQL 和私有 S3 兼容存储。以下命令从项目根目录执行。
 
-- Node.js 22 或更高版本
-- PostgreSQL
-- S3 兼容对象存储
-- 可选：视觉模型/OCR 服务、SMTP、短信认证及腾讯云验证码配置
+```sh
+npm ci
+cp .env.example .env
+```
 
-### 安装
+Windows PowerShell 可用 `Copy-Item .env.example .env`。在 `.env` 中设置 `DATABASE_URL`、`NEXTAUTH_URL`、`NEXTAUTH_SECRET`、`NEXT_PUBLIC_APP_URL` 与 `S3_*`。模型、邮件和短信按需配置。请使用独立测试资源，勿提交实际密钥。
 
-    npm ci
-    cp .env.example .env
+```sh
+npm run db:generate
+npx prisma migrate deploy
+npm run dev
+```
 
-填写本地数据库与会话配置。外部服务凭据按需填写；不要把真实密钥、个人数据或生产环境配置提交到 Git。
+访问 [本地工作台](http://localhost:3000)。生产环境请先阅读[部署说明](docs/deployment.md)，并核对数据库迁移、对象存储和定时任务。
 
-    npm run db:generate
-    npx prisma migrate deploy
-    npm run dev
+## 如何验证
 
-默认地址为 http://localhost:3000。环境变量名称与用途以 .env.example 为准。
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run test:e2e
+```
 
-## 质量检查
-
-    npm run typecheck
-    npm run lint
-    npm test
-    npm run build
-    npm run test:e2e
-
-测试素材和手动验收步骤见 [测试指南](docs/testing-guide.md)。浏览器测试需要 Chromium；端到端业务测试还需按指南配置隔离的测试服务。测试通过不等于真实用户研究或模型效果认证。
+浏览器测试需安装 Chromium，或将 `PLAYWRIGHT_BROWSER_CHANNEL` 设为 `chrome` 使用已安装的 Chrome。隔离联调还会检查权限、OCR、内容审核、画布、报告和任务，步骤见[测试指南](docs/testing-guide.md)。示例均使用合成资料，请勿向演示站上传真实学生信息。
 
 ## 文档
 
-- [作品介绍](docs/作品介绍.md)
-- [系统架构](docs/architecture.md)
-- [认证与系统配置](docs/authentication.md)
-- [AI 内容审核与人工复核](docs/content-moderation.md)
-- [生产部署](docs/deployment.md)
-- [竞赛技术说明](docs/competition-technical-document.md)
-- [测试指南](docs/testing-guide.md)
-- [演示脚本](docs/demo-script.md)
-- [安全说明](docs/security.md)
-- [竞赛核对清单](docs/competition-checklist.md)
-
-国赛评审 PDF 通过参赛渠道单独提供，原创测试素材位于 `data/test-materials/`。
+| 读者 | 参考资料 |
+| --- | --- |
+| 使用者 | [操作指南](docs/workspace-guide.md) · [作品介绍](docs/作品介绍.md) · [演示脚本](docs/demo-script.md) |
+| 管理员 | [登录与认证](docs/authentication.md) · [内容审核](docs/content-moderation.md) · [安全说明](docs/security.md) |
+| 开发者 | [系统架构](docs/architecture.md) · [技术说明](docs/competition-technical-document.md) · [测试指南](docs/testing-guide.md) |
+| 评审 | [项目说明](docs/competition.md) · [材料核对](docs/competition-checklist.md) |
 
 ## 团队
 
-开发成员：郑宇豪、尤一龙、关博然。指导教师：冯玉雷、张兴华。
+**SWSH** · 黑龙江职业学院第二校区
 
----
-
-CampusPulse AI · 2026
+开发成员为郑宇豪、尤一龙、关博然。指导教师为冯玉雷、张兴华。

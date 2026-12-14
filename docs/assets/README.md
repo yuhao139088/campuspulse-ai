@@ -1,5 +1,7 @@
 # Project images
 
+0.7.0 local browser captures using synthetic data include `analysis-070.png` (analysis), `platform-070.png` (site settings) and `users-mobile-070.png` (mobile administration).
+
 The illustrations show the public landing page, sign-in and a synthetic dataset. The latest workflow is described in the project introduction and testing guide.
 
 These locally captured screenshots illustrate the currently deployed CampusPulse AI public interface and are used in the project introduction.

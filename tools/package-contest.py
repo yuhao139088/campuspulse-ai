@@ -51,22 +51,19 @@ def include(name: str) -> bool:
 def readme(revision: str) -> str:
     public = git("show", f"{revision}:README.md").decode("utf-8")
     intro, rest = public.split("## 文档", 1)
+    intro = re.sub(r"^!\[.*?\]\(docs/assets/.*?\)\n\n", "", intro, flags=re.MULTILINE)
     intro = re.sub(r"\]\((docs/[^)]+)\)", rf"]({REPOSITORY}/blob/{revision}/\1)", intro)
     team = rest.split("## 团队", 1)[1]
-    intro = re.sub(r"测试素材和手动验收步骤见 .*?。", "可导入的合成测试素材位于 `data/test-materials/`。", intro, count=1)
-    intro = intro.replace(
-        "登录凭据通过评审专属受控渠道提供，不在公开仓库、视频或公开文档中发布。",
-        "密码见本包《作品介绍》封面。",
-    )
+    access = "评审登录信息见本包《作品介绍》封面。"
     credential_file = os.environ.get("CAMPUSPULSE_REVIEW_CREDENTIAL_FILE")
     if credential_file:
         credentials = json.loads(Path(credential_file).read_text(encoding="utf-8"))
         password = credentials.get("password", "")
         if credentials.get("email") != "judge@campuspulse.ai" or not isinstance(password, str) or len(password) < 20 or not password.isprintable():
             raise SystemExit("Reviewer credential file is invalid.")
-        intro = intro.replace("密码见本包《作品介绍》封面。", "仅用于评审体验。")
         delimiter = "`" * (max((len(match) for match in re.findall(r"`+", password)), default=0) + 1)
-        intro = intro.replace("仅用于评审体验。", f"仅用于评审体验。\n\n评审登录密码 {delimiter} {password} {delimiter}", 1)
+        access = f"评审账号 {credentials['email']}（系统管理员）只供评审使用。请勿公开此包或更改全站设置。\n\n评审登录密码 {delimiter} {password} {delimiter}"
+    intro = intro.replace("## 用一张表验证一次分析", access + "\n\n## 用一张表验证一次分析", 1)
     return intro + f"""## 国赛评审材料
 
 - 作品介绍与体验账号见 `比赛材料/作品介绍.pdf`。
