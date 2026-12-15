@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/errors";
 import { evidenceReport } from "@/lib/ai/evidence-report";
-import { GET, POST } from "./route";
+import { DELETE, GET, POST } from "./route";
 
 const db = vi.hoisted(() => ({
   dataset: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn() },
-  analysis: { findFirst: vi.fn(), create: vi.fn() },
+  analysis: { findFirst: vi.fn(), create: vi.fn(), findMany: vi.fn(), update: vi.fn(), delete: vi.fn() },
   workspaceReference: { findMany: vi.fn() },
+  actionTask: { updateMany: vi.fn() },
+  $transaction: vi.fn(),
 }));
-const mocks = vi.hoisted(() => ({ review: vi.fn(), replay: vi.fn(), model: vi.fn() }));
+const mocks = vi.hoisted(() => ({ review: vi.fn(), replay: vi.fn(), model: vi.fn(), access: vi.fn(), audit: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/system-config", () => ({ aiConfig: async () => ({ model: "primary", timeout: 10 }) }));
 vi.mock("@/lib/ai/provider", () => ({ callAI: mocks.model }));
@@ -16,7 +18,7 @@ vi.mock("@/lib/security/moderation", () => ({ approvedModerationReplay: mocks.re
 vi.mock("@/lib/access", async () => {
   const { ApiError } = await import("@/lib/errors");
   return {
-    ApiError, audit: vi.fn(), workspaceAccess: async () => ({ user: { id: "user" }, space: { id: "space" } }),
+    ApiError, audit: mocks.audit, workspaceAccess: (...args: unknown[]) => mocks.access(...args),
     apiFailure: (e: unknown) => Response.json({ error: String(e) }, { status: e instanceof ApiError ? e.status : 400 }),
   };
 });
@@ -34,6 +36,8 @@ const dataset = (id: string) => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.access.mockResolvedValue({ user: { id: "user" }, space: { id: "space" }, role: "EDITOR" });
+  db.$transaction.mockImplementation(async (run: (client: typeof db) => unknown) => run(db));
   db.dataset.findFirst.mockImplementation(({ where }) => where.spaceId === "space" ? dataset(where.id) : null);
   db.dataset.findMany.mockResolvedValue([{ id: "a", updatedAt: new Date(0) }, { id: "b", updatedAt: new Date(0) }]);
   db.dataset.count.mockResolvedValue(2);
@@ -116,5 +120,45 @@ describe("joint analysis endpoint", () => {
     const response = await post({ prompt: "check data quality", datasetId: "a" });
     expect(await response.json()).toMatchObject({ model: "backup" });
     expect(JSON.stringify(mocks.model.mock.calls[1][0])).toContain("may retain duplicate");
+  });
+});
+
+describe("saved analysis deletion", () => {
+  const remove = (id: string) => DELETE(new Request("http://localhost/api/ai/analyze?id=" + id, { method: "DELETE" }));
+
+  it("deletes the analysis, detaches follow-ups and tasks, and records an audit entry", async () => {
+    db.analysis.findFirst.mockResolvedValue({ id: "saved", prompt: "sales trend", datasetId: "a" });
+    db.analysis.findMany.mockResolvedValue([{ id: "child", result: { answer: "next", parentAnalysisId: "saved", tools: ["t"] } }]);
+    const response = await remove("saved");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(db.analysis.findFirst.mock.calls[0][0].where).toEqual({ id: "saved", dataset: { spaceId: "space" } });
+    expect(db.analysis.findMany.mock.calls[0][0].where).toEqual({ dataset: { spaceId: "space" }, result: { path: ["parentAnalysisId"], equals: "saved" } });
+    expect(db.analysis.update).toHaveBeenCalledWith({ where: { id: "child" }, data: { result: { answer: "next", tools: ["t"] } } });
+    expect(db.actionTask.updateMany).toHaveBeenCalledWith({ where: { spaceId: "space", analysisId: "saved" }, data: { analysisId: null } });
+    expect(db.analysis.delete).toHaveBeenCalledWith({ where: { id: "saved" } });
+    expect(mocks.audit).toHaveBeenCalledWith("user", "space", "analysis.delete", { analysisId: "saved", prompt: "sales trend", datasetId: "a" });
+  });
+
+  it("rejects missing, read-only and demo deletions without removing anything", async () => {
+    db.analysis.findFirst.mockResolvedValue(null);
+    expect((await remove("missing")).status).toBe(404);
+    expect(db.analysis.delete).not.toHaveBeenCalled();
+    mocks.access.mockRejectedValueOnce(new ApiError(403, "Read-only workspace"));
+    expect((await remove("saved")).status).toBe(403);
+    mocks.access.mockResolvedValueOnce({ user: { id: "demo-user", demo: true }, space: { id: "demo-space" }, role: "OWNER" });
+    expect((await remove("saved")).status).toBe(403);
+    expect(db.analysis.delete).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("tells viewers whether they may delete saved analyses", async () => {
+    db.analysis.findMany.mockResolvedValue([]);
+    mocks.access.mockResolvedValue({ user: { id: "user" }, space: { id: "space" }, role: "VIEWER" });
+    const viewer = await (await GET(new Request("http://localhost/api/ai/analyze"))).json();
+    expect(viewer).toEqual({ analyses: [], canEdit: false });
+    mocks.access.mockResolvedValue({ user: { id: "user" }, space: { id: "space" }, role: "EDITOR" });
+    const editor = await (await GET(new Request("http://localhost/api/ai/analyze"))).json();
+    expect(editor.canEdit).toBe(true);
   });
 });

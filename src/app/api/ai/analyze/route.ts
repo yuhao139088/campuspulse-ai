@@ -78,7 +78,7 @@ export async function POST(request: Request) {
 }
 export async function GET(request: Request) {
   try {
-    const { user, space } = await workspaceAccess();
+    const { user, space, role } = await workspaceAccess();
     const id = new URL(request.url).searchParams.get("id");
     const where = { dataset: { spaceId: space.id } };
     const dataset = { select: { id: true, name: true } } as const;
@@ -87,7 +87,31 @@ export async function GET(request: Request) {
       const analysis = await workspaceAnalysis(space.id, id);
       return NextResponse.json({ analysis });
     }
-    return NextResponse.json({ analyses: user.demo ? [] : await prisma.analysis.findMany({ where, select: { id: true, prompt: true, datasetId: true, dataset, createdAt: true }, orderBy: { createdAt: "desc" }, take: 30 }) });
+    return NextResponse.json({
+      analyses: user.demo ? [] : await prisma.analysis.findMany({ where, select: { id: true, prompt: true, datasetId: true, dataset, createdAt: true }, orderBy: { createdAt: "desc" }, take: 30 }),
+      canEdit: !user.demo && ["OWNER", "ADMIN", "EDITOR"].includes(role),
+    });
   }
   catch (error) { return apiFailure(error); }
+}
+export async function DELETE(request: Request) {
+  try {
+    const { user, space } = await workspaceAccess(true);
+    if (user.demo) throw new ApiError(403, "Demo workspace is read-only / 演示工作区为只读");
+    const id = z.string().trim().min(1).max(100).parse(new URL(request.url).searchParams.get("id") ?? "");
+    const analysis = await prisma.analysis.findFirst({ where: { id, dataset: { spaceId: space.id } }, select: { id: true, prompt: true, datasetId: true } });
+    if (!analysis) throw new ApiError(404, "Analysis not found / 未找到这条分析");
+    await prisma.$transaction(async (tx) => {
+      const followUps = await tx.analysis.findMany({ where: { dataset: { spaceId: space.id }, result: { path: ["parentAnalysisId"], equals: id } }, select: { id: true, result: true } });
+      for (const followUp of followUps) {
+        const result = { ...(followUp.result as Record<string, unknown>) };
+        delete result.parentAnalysisId;
+        await tx.analysis.update({ where: { id: followUp.id }, data: { result: result as Prisma.InputJsonValue } });
+      }
+      await tx.actionTask.updateMany({ where: { spaceId: space.id, analysisId: id }, data: { analysisId: null } });
+      await tx.analysis.delete({ where: { id } });
+    });
+    await audit(user.id, space.id, "analysis.delete", { analysisId: id, prompt: analysis.prompt, datasetId: analysis.datasetId });
+    return NextResponse.json({ ok: true });
+  } catch (error) { return apiFailure(error); }
 }

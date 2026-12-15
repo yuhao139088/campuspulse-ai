@@ -16,6 +16,7 @@ const areas: Record<string, Copy> = {
 const actions: Record<string, Copy> = {
   "canvas.save": ["保存了画布", "saved the canvas"],
   "analysis.create": ["完成了一次分析", "ran an analysis"],
+  "analysis.delete": ["删除了已保存的分析", "deleted a saved analysis"],
   "dataset.import": ["导入了数据集", "imported a dataset"],
   "dataset.export": ["导出了 Excel 文件", "exported an Excel file"],
   "dataset.review": ["完成了识别结果校对", "reviewed extracted data"],

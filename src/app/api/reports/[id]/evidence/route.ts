@@ -14,7 +14,13 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (!report?.datasetId) throw new ApiError(404, "Source unavailable / 来源不可用");
     const datasetId = report.datasetId;
     const content = report.content as { analysisId?: string; analysis?: unknown; rows?: number[]; field?: string; sourceVersion?: number };
-    const raw = content.analysisId ? (await workspaceAnalysis(space.id, content.analysisId, datasetId)).result : content.analysis;
+    let raw = content.analysis;
+    if (content.analysisId) {
+      raw = await workspaceAnalysis(space.id, content.analysisId, datasetId).then((analysis) => analysis.result).catch((problem) => {
+        if (problem instanceof ApiError && problem.status === 404) return content.analysis;
+        throw problem;
+      });
+    }
     const result = normalizeAnalysisResult(raw);
     const groups = [
       ...(content.rows ? [{ label: content.field || "Σ", datasetId, rows: content.rows, count: content.rows.length }] : []),

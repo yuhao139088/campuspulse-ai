@@ -1,5 +1,6 @@
 "use client";
 import StatusPage from "@/components/status-page";
+import { useActionDialog } from "@/components/action-dialog";
 import { datasetLink, dataRowLink } from "@/lib/evidence-link";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -18,8 +19,9 @@ type ShownAnalysis = { id?: string; prompt: string; dataset: AnalysisSummary["da
 
 export default function ProductionAnalysis() {
   const { text, locale } = useText();
+  const { ask, confirmation } = useActionDialog();
   const datasets = useResource<{ datasets: Dataset[]; source?: string }>("/api/datasets");
-  const history = useResource<{ analyses: AnalysisSummary[] }>("/api/ai/analyze");
+  const history = useResource<{ analyses: AnalysisSummary[]; canEdit?: boolean }>("/api/ai/analyze");
   const [datasetId, setDatasetId] = useState("");
   const [additional, setAdditional] = useState<string[]>([]);
   const [followUp, setFollowUp] = useState(false);
@@ -70,6 +72,21 @@ export default function ProductionAnalysis() {
     }, 0);
     return () => { window.clearTimeout(timer); operations.current++; requests.current?.abort(); };
   }, []);
+
+  function removeAnalysis(item: AnalysisSummary) {
+    ask({
+      title: text("删除已保存的分析", "Delete saved analysis"),
+      subject: item.prompt,
+      description: text("删除后无法恢复。已生成的报告和任务会保留，但不再关联这份分析。", "This cannot be undone. Reports and tasks already created stay, but no longer link to this analysis."),
+      button: text("确认删除", "Delete analysis"),
+      danger: true,
+      run: async () => {
+        await request(`/api/ai/analyze?id=${encodeURIComponent(item.id)}`, "DELETE");
+        if (answer?.id === item.id) { setAnswer(null); setFollowUp(false); }
+        await history.refresh();
+      },
+    });
+  }
 
   async function analyze() {
     const dataset = ready.find((item) => item.id === datasetId);
@@ -152,15 +169,21 @@ export default function ProductionAnalysis() {
         {canStop && !cancelled && stage !== "saving" && <button className="language-button analysis-stop" type="button" onClick={() => { setCancelled(true); inFlight.current?.abort(); }}>{text("停止分析", "Stop analysis")}</button>}
         <p className="page-muted" role="status">{cancelled ? text("已停止等待分析。问题和数据集已保留。", "Analysis stopped. The question and dataset are retained.") : busy ? stage ? stageLabel[stage] : text("正在读取数据或等待分析结果…", "Reading data or awaiting the analysis…") : ""}</p>
       </section>
-      <aside className="panel panel-pad">
+      <aside className="panel panel-pad analysis-history">
         <h3>{text("已保存的分析", "Saved analyses")}</h3>
         <Notice error={history.error} loading={history.loading}/>
-        {history.data?.analyses.map((item) => <button className="report-list-item analysis-history-item" key={item.id} disabled={busy} onClick={() => void openAnalysis(item.id)}>
-          <strong>{item.prompt}</strong><small className="page-muted">{item.dataset.name}</small>
-        </button>)}
+        {history.data && history.data.analyses.length > 0 && <div className="analysis-history-list">
+          {history.data.analyses.map((item) => <div className={"analysis-history-row" + (answer?.id === item.id ? " active" : "")} key={item.id}>
+            <button className="report-list-item analysis-history-item" disabled={busy} onClick={() => void openAnalysis(item.id)}>
+              <strong>{item.prompt}</strong><small className="page-muted">{item.dataset.name}</small>
+            </button>
+            {history.data?.canEdit && <button type="button" className="analysis-history-delete" disabled={busy} aria-label={text("删除分析 ", "Delete analysis ") + item.prompt} title={text("删除这条分析", "Delete this analysis")} onClick={() => removeAnalysis(item)}>×</button>}
+          </div>)}
+        </div>}
         {history.data && !history.data.analyses.length && <p className="page-muted">{text("分析会自动保存到这里。", "Saved analyses appear here.")}</p>}
       </aside>
     </div>
+    {confirmation}
     {answer && result && <article key={answer.id ?? answer.prompt} className="analysis-result analysis-result-wide">
       <div className="result-header"><h3>{answer.prompt}</h3><span className="status-badge ready">{result.mode === "computed"
         ? text("服务端统计", "Server-calculated") : result.mode === "demo" ? text("模拟演示数据", "Simulated data") : result.mode === "live" ? text("实时模型", "Live model") : text("历史结果", "Saved result")}{result.mode === "live" && result.model ? " · " + result.model : ""}</span></div>
