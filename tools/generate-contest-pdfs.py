@@ -137,7 +137,7 @@ def cover(title, subtitle, summary, metadata):
         Spacer(1, 9 * mm),
         table(metadata, [4.2 * cm, 12.6 * cm], header=False),
         Spacer(1, 8 * mm),
-        para(f"版本 v{VERSION} · 2026 年 12 月 14 日 · 编写与修订：郑宇豪", "CampusSmall"),
+        para(f"版本 v{VERSION} · 2026 年 12 月 15 日 · 编写与修订：郑宇豪", "CampusSmall"),
         PageBreak(),
     ]
 
@@ -259,7 +259,7 @@ def build_project_intro():
     story += [para("图片经视觉模型或 OCR 识别，表格展开为可校对的明细。结构化字段不可用时保留逐行文本。检索覆盖空间内的新旧资料并显示版本。在 club-operations.csv 里，10 月三场活动签到分别为 274、131 和 216，合计 621 人次。11 月未提供数据，不能将缺失记为零。两种报告入口均重用工具数值和实际参与计算的原始行。")]
     story += [para("测试素材与自动化验证", "CampusH2")]
     story += [para("仓库内的 data/test-materials/ 提供 CSV、XLSX 与 OCR 图片等原创合成样例，可用于体验正常导入、中文字段、重复/缺失/异常值、OCR 行展开、空白图像和无效格式处理。Vitest 覆盖工具输入、字段授权、确定性比率、异常候选、知识检索和图表配置等逻辑；Playwright 检查登录及主要页面在桌面与移动视口的交互和排版。TypeScript、ESLint 与生产构建用于发现类型、规则和打包问题。")]
-    story += [para(f"v{VERSION} 通过 248 项单元测试、15 项 Chrome 回归和 12 条隔离数据库迁移。集成测试核对了两种报告入口、图表数据源隔离、任务分派、审核故障转人工及 OCR 校对。在隔离环境中，58 条合成记录的签到数依次为 1 至 58，预期合计 1711。分析、画布与报告的结果一致。真实校园试点和实际模型识别准确率待专项评估。")]
+    story += [para(f"v{VERSION} 通过 254 项单元测试、15 项 Chrome 回归和 12 条隔离数据库迁移。集成测试核对了两种报告入口、图表数据源隔离、任务分派、审核故障转人工及 OCR 校对。在隔离环境中，58 条合成记录的签到数依次为 1 至 58，预期合计 1711。分析、画布与报告的结果一致。真实校园试点和实际模型识别准确率待专项评估。")]
     story += [para("一次分析请求的处理链路", "CampusH2")]
     story.append(table([
         ["阶段", "执行内容", "边界控制"],
