@@ -1,38 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, createElement, useContext, useLayoutEffect, useSyncExternalStore, type ReactNode } from "react";
+import { localeStorageKey, rememberPreference } from "./display-preferences";
 
 export type Locale = "zh" | "en";
-export const localeStorageKey = "campuspulse.locale";
+export { localeStorageKey };
 export const localeEventName = "campuspulse-locale-change";
+const LocaleContext = createContext<Locale>("zh");
+let memory: Locale | undefined;
 
-export function readLocale(): Locale {
-  if (typeof window === "undefined") return "zh";
-  return window.localStorage.getItem(localeStorageKey) === "en" ? "en" : "zh";
+function storedLocale() {
+  try {
+    const value = localStorage.getItem(localeStorageKey);
+    if (value === "zh" || value === "en") return value;
+  } catch { /* Fall back to the request locale or this tab's selection. */ }
+  return memory;
 }
 
 export function writeLocale(locale: Locale) {
-  window.localStorage.setItem(localeStorageKey, locale);
+  try { localStorage.setItem(localeStorageKey, locale); memory = undefined; }
+  catch { memory = locale; }
+  rememberPreference(localeStorageKey, locale);
   window.dispatchEvent(new CustomEvent<Locale>(localeEventName, { detail: locale }));
 }
 
-export function useAppLocale() {
-  const [locale, setLocale] = useState<Locale>("zh");
+function subscribe(update: () => void) {
+  window.addEventListener("storage", update);
+  window.addEventListener(localeEventName, update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener(localeEventName, update);
+  };
+}
 
-  useEffect(() => {
+export function LocaleProvider({ initial, children }: { initial: Locale; children?: ReactNode }) {
+  const locale = useSyncExternalStore(subscribe, () => storedLocale() ?? initial, () => initial);
+  useLayoutEffect(() => {
+    const stored = storedLocale();
+    if (stored && stored !== locale) return;
     document.documentElement.lang = locale === "en" ? "en" : "zh-CN";
+    delete document.documentElement.dataset.localePending;
+    if (stored) rememberPreference(localeStorageKey, stored);
   }, [locale]);
+  return createElement(LocaleContext.Provider, { value: locale }, children);
+}
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setLocale(readLocale()), 0);
-    if (!window.localStorage.getItem(localeStorageKey)) fetch("/api/auth/features").then((response) => response.json()).then((data) => { if (!window.localStorage.getItem(localeStorageKey) && data.site?.defaultLocale === "en") writeLocale("en"); }).catch(() => undefined);
-    const handleChange = (event: Event) => {
-      const next = (event as CustomEvent<Locale>).detail;
-      if (next === "zh" || next === "en") setLocale(next);
-    };
-    window.addEventListener(localeEventName, handleChange);
-    return () => { window.clearTimeout(timer); window.removeEventListener(localeEventName, handleChange); };
-  }, []);
-
-  return [locale, writeLocale] as const;
+export function useAppLocale() {
+  return [useContext(LocaleContext), writeLocale] as const;
 }

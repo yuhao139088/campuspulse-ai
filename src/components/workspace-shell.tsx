@@ -3,6 +3,7 @@
 import { createContext, useContext, useLayoutEffect, useSyncExternalStore, type ReactNode } from "react";
 import { signOut } from "next-auth/react";
 import { ArrowLeft, ShieldCheck, BarChart3, FileBarChart, FolderKanban, Languages, LayoutDashboard, LogOut, Settings2, Sparkles, Users, WandSparkles } from "lucide-react";
+import { appearanceKey, rememberPreference } from "@/lib/display-preferences";
 import { useAppLocale } from "@/lib/locale";
 import { useSiteSettings } from "@/components/site-settings";
 import { useResource } from "@/components/production/shared";
@@ -41,7 +42,9 @@ function read(key: string) {
   catch { return null; }
 }
 
-function write(key: string, value: string) {
+function write(setting: "theme" | "motion", userId: string, value: string) {
+  const key = "campuspulse-" + setting + ":" + userId;
+  rememberPreference(appearanceKey(setting, userId), value);
   try { localStorage.setItem(key, value); memory.delete(key); }
   catch { memory.set(key, value); }
   window.dispatchEvent(new Event(change));
@@ -59,8 +62,8 @@ export function useAppearance() {
   return {
     theme: theme === "light" ? "light" : "dark",
     motion: animation !== "reduced",
-    setTheme: (value: "dark" | "light") => write("campuspulse-theme:" + userId, value),
-    setMotion: (value: boolean) => write("campuspulse-motion:" + userId, value ? "enabled" : "reduced"),
+    setTheme: (value: "dark" | "light") => write("theme", userId, value),
+    setMotion: (value: boolean) => write("motion", userId, value ? "enabled" : "reduced"),
   };
 }
 
@@ -68,18 +71,27 @@ function ApplyAppearance() {
   const { userId } = useContext(Defaults);
   const { theme, motion } = useAppearance();
   useLayoutEffect(() => {
-    for (const key of ["campuspulse-theme", "campuspulse-motion"]) {
-      const old = read(key);
-      if (old && !read(key + ":" + userId)) {
-        write(key + ":" + userId, old);
+    for (const setting of ["theme", "motion"] as const) {
+      const key = "campuspulse-" + setting;
+      const saved = read(key + ":" + userId);
+      const legacy = read(key);
+      const value = saved ?? legacy;
+      if (setting === "theme" ? value !== "light" && value !== "dark"
+        : value !== "enabled" && value !== "reduced") continue;
+      if (saved) rememberPreference(appearanceKey(setting, userId), saved);
+      else if (legacy) write(setting, userId, legacy);
+      if (legacy) {
         try { localStorage.removeItem(key); } catch { /* Storage is optional. */ }
       }
     }
   }, [userId]);
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.motion = motion ? "enabled" : "reduced";
-  }, [theme, motion]);
+    const savedTheme = read("campuspulse-theme:" + userId);
+    const savedMotion = read("campuspulse-motion:" + userId);
+    document.documentElement.dataset.theme = savedTheme === "light" || savedTheme === "dark" ? savedTheme : theme;
+    document.documentElement.dataset.motion = savedMotion === "reduced" || savedMotion === "enabled"
+      ? savedMotion : motion ? "enabled" : "reduced";
+  }, [theme, motion, userId]);
   return null;
 }
 

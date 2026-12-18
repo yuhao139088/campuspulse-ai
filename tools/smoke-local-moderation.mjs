@@ -154,8 +154,18 @@ async function checkAppearanceAndDrag(browser) {
       await theme.click();
       await page.getByRole("option", { name: light ? "浅色" : "深色" }).click();
       await verify(light);
+      const html = await (await page.request.get(appUrl + "/reports")).text();
+      assert.match(html, light ? /<html[^>]*data-theme="light"/ : /<html[^>]*data-theme="dark"/);
     }
-    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "EN", exact: true }).click();
+    const response = await page.goto(appUrl + "/datasets", { waitUntil: "networkidle" });
+    const html = await response.text();
+    assert.match(html, /<html[^>]*lang="en"/);
+    assert.match(html, /<html[^>]*data-theme="light"/);
+    assert.match(html, /aria-label="Workspace navigation"/);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await page.getByRole("button", { name: "中", exact: true }).click();
+    await page.goto(appUrl + "/settings", { waitUntil: "networkidle" });
     await verify(true);
     await page.getByRole("button", { name: "保存偏好" }).click();
     await expect(page.getByText("偏好已保存")).toBeVisible();
@@ -562,7 +572,7 @@ try {
         const before = icon.getBoundingClientRect();
         const original = label.textContent;
         try {
-          label.textContent = "长昵称".repeat(18);
+          label.textContent = "长昵称".repeat(40);
           const after = icon.getBoundingClientRect();
           if (label.scrollWidth <= label.clientWidth || getComputedStyle(label).textOverflow !== "ellipsis") {
             throw new Error(JSON.stringify({width:label.clientWidth, text:label.scrollWidth, style:getComputedStyle(label).textOverflow, whiteSpace:getComputedStyle(label).whiteSpace, chip:el.clientWidth}));

@@ -1,19 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useAppLocale } from "@/lib/locale";
 import { ArrowRight, Home, RefreshCw, Sparkles } from "lucide-react";
 import { issues, type Issue } from "@/lib/page-issues";
 import styles from "./status-page.module.css";
 
 export default function StatusPage({ code, retry }: { code: Issue; retry?: () => void }) {
-  const [english, setEnglish] = useState(false);
-  useEffect(() => {
-    // Stay independent of the preferences, auth and database services on error pages.
-    try {
-      const en = localStorage.getItem("campuspulse.locale") === "en";
-      const timer = setTimeout(() => setEnglish(en), 0);
-      return () => clearTimeout(timer);
-    } catch { /* Keep the default language if browser storage is blocked. */ }
-  }, []);
+  const [locale] = useAppLocale();
+  const english = locale === "en";
   const copy = issues[code];
   const title = copy[english ? 2 : 0];
   const t = (zh: string, en: string) => english ? en : zh;

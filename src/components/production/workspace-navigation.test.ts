@@ -2,6 +2,7 @@
 import { createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LocaleProvider } from "@/lib/locale";
 import ProductionDashboard from "./dashboard";
 
 vi.mock("next-auth/react", () => ({ signOut: vi.fn() }));
@@ -32,7 +33,7 @@ function setup(editable = true) {
     return Response.json({});
   });
   vi.stubGlobal("fetch", spy);
-  render(createElement(ProductionDashboard));
+  render(createElement(LocaleProvider, { initial: "zh" }, createElement(ProductionDashboard)));
   return spy;
 }
 

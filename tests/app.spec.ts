@@ -20,6 +20,40 @@ test("dashboard exposes bilingual Agent and import entry points", async ({ page 
   await expect(page.getByText("AI DECISION AGENT")).toBeVisible();
 });
 
+test("workspace navigation renders the selected language and appearance before hydration", async ({ page, browser }) => {
+  await login(page, "/analysis");
+  await page.evaluate(() => {
+    localStorage.setItem("campuspulse-theme", "light");
+    localStorage.setItem("campuspulse-motion", "reduced");
+  });
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.getByRole("button", { name: "EN", exact: true }).click();
+  await expect(page.getByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
+
+  // No client effects can fix a wrong first response in this context.
+  const initial = await browser.newContext({
+    javaScriptEnabled: false, storageState: await page.context().storageState(),
+  });
+  try {
+    const view = await initial.newPage();
+    for (const path of ["/datasets", "/reports", "/settings"]) {
+      await view.goto(path);
+      const root = view.locator("html");
+      await expect(root).toHaveAttribute("lang", "en");
+      await expect(root).toHaveAttribute("data-theme", "light");
+      await expect(root).toHaveAttribute("data-motion", "reduced");
+      await expect(view.getByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
+    }
+  } finally {
+    await initial.close();
+  }
+  await page.getByRole("button", { name: "中", exact: true }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await expect(page.getByRole("navigation", { name: "工作空间导航" })).toBeVisible();
+});
+
 test("unauthenticated workspace access redirects to login", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fdashboard$/);
